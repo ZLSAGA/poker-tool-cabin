@@ -1,5 +1,4 @@
-import pokersolver from "pokersolver";
-const { Hand } = pokersolver;
+import { JOKER_CARD_KEY, isJokerCard, solvePokerHand } from "../utilities/card";
 
 const SUITS = ['s', 'h', 'd', 'c'];
 
@@ -11,6 +10,7 @@ const RANK_VALUES = {
 // 表記ゆれ ("10♠", "10s", オブジェクト形式等) を標準形式 ("Ts", "Ks") に統一
 function normalizeCard(c) {
   if (!c) return "";
+  if (isJokerCard(c)) return JOKER_CARD_KEY;
   let str = "";
   if (typeof c === "object") {
     const rank = c.rank || c.value || c.r || "";
@@ -75,7 +75,7 @@ function getCombosForHand(handStr) {
 
 // ドロー（フラッシュ・ストレートドロー）判定
 function evaluateDraws(normCombo, normBoard) {
-  const fullCards = [...normCombo, ...normBoard];
+  const fullCards = [...normCombo, ...normBoard].filter(c => !isJokerCard(c));
   
   // 1. フラッシュドロー判定
   const suitCounts = { s: 0, h: 0, d: 0, c: 0 };
@@ -169,11 +169,13 @@ function evaluateSingleCombo(combo, board) {
   let handName = "ハイカード";
 
   if (fullHand.length >= 5) {
-    const solved = Hand.solve(fullHand);
+    const solved = solvePokerHand(fullHand);
     const rawName = solved.name || "High Card";
 
     const HAND_BASE_SCORES = {
+      "Five of a Kind": 100,
       "Royal Flush": 100,
+      "Wild Royal Flush": 99,
       "Straight Flush": 98,
       "Four of a Kind": 92,
       "Full House": 85,
@@ -186,7 +188,9 @@ function evaluateSingleCombo(combo, board) {
     };
 
     const HAND_NAMES_JA = {
+      "Five of a Kind": "ファイブカード",
       "Royal Flush": "ロイヤルフラッシュ",
+      "Wild Royal Flush": "ワイルドロイヤルフラッシュ",
       "Straight Flush": "ストレートフラッシュ",
       "Four of a Kind": "フォーカード",
       "Full House": "フルハウス",
@@ -203,18 +207,18 @@ function evaluateSingleCombo(combo, board) {
     let kickerBonus = 0;
     if (solved.cards && solved.cards.length) {
       solved.cards.forEach((card, idx) => {
-        const val = RANK_VALUES[card.value] || 0;
+        const val = RANK_VALUES[card.value] || RANK_VALUES[card.wildValue] || 0;
         kickerBonus += (val / 14) * Math.pow(0.35, idx) * 8;
       });
     }
 
     // ワンペアの詳細区分（トップ / ミドル / ボトムペア）およびキッカー加算
     if (rawName === "Pair") {
-      const boardRanks = normBoard.map(c => RANK_VALUES[c[0]]).sort((a,b) => b-a);
-      const pairRank = RANK_VALUES[solved.cards[0].value];
+      const boardRanks = normBoard.filter(c => !isJokerCard(c)).map(c => RANK_VALUES[c[0]]).filter(Boolean).sort((a,b) => b-a);
+      const pairRank = RANK_VALUES[solved.cards[0].value] || RANK_VALUES[solved.cards[0].wildValue] || 0;
 
       let pairBase = 18;
-      if (pairRank >= boardRanks[0]) {
+      if (boardRanks.length === 0 || pairRank >= boardRanks[0]) {
         pairBase = 30;
         handName = "トップペア";
       } else if (boardRanks.length > 1 && pairRank >= boardRanks[1]) {
@@ -229,8 +233,8 @@ function evaluateSingleCombo(combo, board) {
       let pBonus = (pairRank / 14) * 6;
       let kBonus = 0;
       if (solved.cards.length > 2) {
-        const kicker1 = RANK_VALUES[solved.cards[2].value] || 0;
-        const kicker2 = RANK_VALUES[solved.cards[3]?.value] || 0;
+        const kicker1 = RANK_VALUES[solved.cards[2].value] || RANK_VALUES[solved.cards[2].wildValue] || 0;
+        const kicker2 = RANK_VALUES[solved.cards[3]?.value] || RANK_VALUES[solved.cards[3]?.wildValue] || 0;
         kBonus = (kicker1 / 14) * 4.5 + (kicker2 / 14) * 1.5;
       }
 
@@ -240,10 +244,16 @@ function evaluateSingleCombo(combo, board) {
     }
   } else {
     const isPair = normCombo[0][0] === normCombo[1][0];
+    const hasJoker = normBoard.some(isJokerCard);
     const r1 = RANK_VALUES[normCombo[0][0]];
     const r2 = RANK_VALUES[normCombo[1][0]];
-    madeScore = isPair ? 25 + (r1 / 14) * 8 : 8 + ((r1 + r2) / 28) * 8;
-    handName = isPair ? "ワンペア" : "ハイカード";
+    if (hasJoker) {
+      madeScore = isPair ? 55 + (r1 / 14) * 10 : 35 + (Math.max(r1, r2) / 14) * 8;
+      handName = isPair ? "スリーカード" : "ワンペア";
+    } else {
+      madeScore = isPair ? 25 + (r1 / 14) * 8 : 8 + ((r1 + r2) / 28) * 8;
+      handName = isPair ? "ワンペア" : "ハイカード";
+    }
   }
 
   // リバー（5枚）はドロー加算なし
@@ -279,7 +289,8 @@ function evaluateSingleCombo(combo, board) {
   }
 
   // オーバーカード補正
-  const maxBoardRank = Math.max(...normBoard.map(c => RANK_VALUES[c[0]]));
+  const nonJokerBoardRanks = normBoard.filter(c => !isJokerCard(c)).map(c => RANK_VALUES[c[0]]).filter(Boolean);
+  const maxBoardRank = nonJokerBoardRanks.length > 0 ? Math.max(...nonJokerBoardRanks) : 0;
   const c1Rank = RANK_VALUES[normCombo[0][0]];
   const c2Rank = RANK_VALUES[normCombo[1][0]];
   let overcards = 0;

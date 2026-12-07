@@ -20,7 +20,9 @@ export default function CommunityBoard({
   outs, 
   SUITS, 
   handleClearSpecificSlot,
-  invalidBoardSlots = []
+  invalidBoardSlots = [],
+  isJokerHoldem = false,
+  onToggleJokerHoldem
 }) {
   const isFlopComplete = Boolean(board[0] && board[1] && board[2]);
   const isTurnComplete = isFlopComplete && Boolean(board[3]);
@@ -66,31 +68,72 @@ export default function CommunityBoard({
 
   return (
     <div style={{ marginBottom: "2px", textAlign: "center", width: "100%" }}>
-      <h3 style={{ borderBottom: "2px solid rgba(255,255,255,0.15)", paddingBottom: "3px", color: "#ffc107", marginTop: 0, marginBottom: "4px", fontSize: "12px", letterSpacing: "1px" }}>
-        COMMUNITY BOARD
-      </h3>
+      <div style={{
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        position: "relative",
+        borderBottom: "2px solid rgba(255,255,255,0.15)",
+        paddingBottom: "3px",
+        marginBottom: "4px",
+        minHeight: "22px"
+      }}>
+        <h3 style={{ color: "#ffc107", margin: 0, fontSize: "12px", letterSpacing: "1px" }}>
+          COMMUNITY BOARD
+        </h3>
+        {onToggleJokerHoldem && (
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={onToggleJokerHoldem}
+            style={{
+              position: "absolute",
+              right: 0,
+              top: "50%",
+              transform: "translateY(-50%)",
+              backgroundColor: isJokerHoldem ? "#ffc107" : "rgba(255,255,255,0.12)",
+              color: isJokerHoldem ? "#1e293b" : "#e2e8f0",
+              border: isJokerHoldem ? "1px solid #f59e0b" : "1px solid rgba(255,255,255,0.28)",
+              borderRadius: "12px",
+              padding: "2px 8px",
+              fontSize: "10px",
+              fontWeight: "bold",
+              cursor: isLoading ? "not-allowed" : "pointer",
+              boxShadow: isJokerHoldem ? "0 0 8px rgba(255,193,7,0.5)" : "none",
+              transition: "all 0.15s ease",
+              whiteSpace: "nowrap"
+            }}
+            title="ONにするとFlop 1枚目にJoker（ワイルドカード）が固定されます"
+          >
+            Joker Holdem : {isJokerHoldem ? "ON" : "OFF"}
+          </button>
+        )}
+      </div>
 
       <div style={{ display: "flex", justifyContent: "center", gap: "8px", alignItems: "flex-start", marginTop: "4px", width: "100%", maxWidth: "450px", margin: "4px auto 0" }}>
         {/* Flop 1 ~ 3 */}
         {[0, 1, 2].map((idx) => {
           const isInvalid = invalidBoardSlots.includes(idx);
+          const isFixedJoker = isJokerHoldem && idx === 0;
           return (
             <div key={idx} style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 0", minWidth: 0 }}>
               <div 
                 className="card-slot" 
-                onClick={() => !isLoading && setActiveSlot({ target: "board", index: idx })} 
+                onClick={() => !isLoading && !isFixedJoker && setActiveSlot({ target: "board", index: idx })} 
                 style={{
                   ...getSlotStyle("board", idx),
-                  ...(isInvalid ? errorSlotStyle : {})
+                  ...(isInvalid ? errorSlotStyle : {}),
+                  ...(isFixedJoker ? { cursor: "default" } : {})
                 }}
+                title={isFixedJoker ? "Joker Holdem ON のため Joker 固定" : ""}
               >
                 <PlayingCard cardKey={board[idx]} />
-                {board[idx] && (
+                {board[idx] && !isFixedJoker && (
                   <button onClick={(e) => { e.stopPropagation(); handleClearSpecificSlot("board", idx); }} style={closeBtnStyle}>×</button>
                 )}
               </div>
-              <span style={{ ...miniLabelStyle, color: isInvalid ? "#ff4d4f" : "#cbd5e1", fontWeight: isInvalid ? "bold" : "normal" }}>
-                Flop {idx + 1}
+              <span style={{ ...miniLabelStyle, color: isInvalid ? "#ff4d4f" : (isFixedJoker ? "#ffc107" : "#cbd5e1"), fontWeight: (isInvalid || isFixedJoker) ? "bold" : "normal" }}>
+                {isFixedJoker ? "Flop 1 (Joker)" : `Flop ${idx + 1}`}
               </span>
             </div>
           );

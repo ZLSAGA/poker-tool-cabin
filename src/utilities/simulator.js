@@ -1,5 +1,5 @@
 // src/utilities/simulator.js
-import { createDeck, filterDeck } from './card';
+import { createDeck, filterDeck, solvePokerHand } from './card';
 import pokersolver from 'pokersolver';
 const { Hand } = pokersolver;
 
@@ -7,7 +7,7 @@ const { Hand } = pokersolver;
 export function calculateEquity(p1, p2, board, iterations = 30000, exposedCards = []) {
   const needCards = 5 - board.length;
 
-  if (p1.isRange || p2.isRange || needCards === 5) {
+  if (p1.isRange || p2.isRange || needCards >= 4) {
     const result = runMonteCarlo(p1, p2, board, iterations, exposedCards); 
 
     let reason = "";
@@ -216,8 +216,8 @@ function evaluateWinner(hand1, hand2, board) {
   const p1Cards = [...hand1, ...board];
   const p2Cards = [...hand2, ...board];
 
-  const p1Hand = Hand.solve(p1Cards);
-  const p2Hand = Hand.solve(p2Cards);
+  const p1Hand = solvePokerHand(p1Cards);
+  const p2Hand = solvePokerHand(p2Cards);
 
   const winners = Hand.winners([p1Hand, p2Hand]);
 

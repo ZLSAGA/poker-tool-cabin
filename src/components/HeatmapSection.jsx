@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { getHandEvaluation } from './pokerEvaluator';
+import { isJokerCard, solvePokerHand } from '../utilities/card';
 
 // ランク順序（インデックスが小さいほど強い）
 const RANK_ORDER = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
@@ -51,16 +52,40 @@ function getConcreteHandCards(hand, parsedBoard) {
 function evaluateMadeHand(hand, board = []) {
   if (!board || board.length === 0) return 'ハイカード';
 
-  const parsedBoard = board.map(card => {
+  const hasJoker = board.some(isJokerCard);
+  const parsedBoard = board.filter(c => !isJokerCard(c)).map(card => {
     if (!card) return null;
     if (typeof card === 'string' && card.length >= 2) return { rank: card[0], suit: card[1] };
     if (typeof card === 'object' && card.rank) return card;
     return null;
   }).filter(Boolean);
 
-  if (parsedBoard.length === 0) return 'ハイカード';
+  if (parsedBoard.length === 0 && !hasJoker) return 'ハイカード';
 
   const handCards = getConcreteHandCards(hand, parsedBoard);
+
+  if (hasJoker) {
+    const fullCards = [...board.filter(Boolean), ...handCards.map(c => `${c.rank}${c.suit}`)];
+    if (fullCards.length >= 5) {
+      const solved = solvePokerHand(fullCards);
+      const jaNames = {
+        'Five of a Kind': 'ファイブカード',
+        'Royal Flush': 'ロイヤルフラッシュ',
+        'Wild Royal Flush': 'ワイルドロイヤルフラッシュ',
+        'Straight Flush': 'ストレートフラッシュ',
+        'Four of a Kind': 'フォーカード',
+        'Full House': 'フルハウス',
+        'Flush': 'フラッシュ',
+        'Straight': 'ストレート',
+        'Three of a Kind': 'スリーカード',
+        'Two Pair': 'ツーペア',
+        'Pair': 'ワンペア',
+        'High Card': 'ハイカード'
+      };
+      return jaNames[solved.name] || solved.name;
+    }
+  }
+
   const allCards = [...parsedBoard, ...handCards];
 
   const rankCounts = {};
@@ -154,6 +179,7 @@ function calculateBonusDetails(hand, board = []) {
   const isPair = hand[0] === hand[1];
 
   const parsedBoard = board
+    .filter(card => !isJokerCard(card))
     .map(card => {
       if (!card) return null;
       if (typeof card === 'string' && card.length >= 2) {
