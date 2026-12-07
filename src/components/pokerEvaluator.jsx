@@ -1,4 +1,4 @@
-import { JOKER_CARD_KEY, isJokerCard, solvePokerHand } from "../utilities/card";
+import { JOKER_CARD_KEY, JOKER_CARD_KEY_2, JOKER_MODES, isJokerCard, solvePokerHand } from "../utilities/card";
 
 const SUITS = ['s', 'h', 'd', 'c'];
 
@@ -10,7 +10,10 @@ const RANK_VALUES = {
 // 表記ゆれ ("10♠", "10s", オブジェクト形式等) を標準形式 ("Ts", "Ks") に統一
 function normalizeCard(c) {
   if (!c) return "";
-  if (isJokerCard(c)) return JOKER_CARD_KEY;
+  if (isJokerCard(c)) {
+    const key = typeof c === "object" ? c.key : String(c).trim();
+    return key === JOKER_CARD_KEY_2 ? JOKER_CARD_KEY_2 : JOKER_CARD_KEY;
+  }
   let str = "";
   if (typeof c === "object") {
     const rank = c.rank || c.value || c.r || "";
@@ -45,10 +48,31 @@ function normalizeCard(c) {
   return (rank && suit) ? `${rank}${suit}` : "";
 }
 
-// ハンド表記 ("AA", "AKs", "AKo") から全コンボを作成
-function getCombosForHand(handStr) {
+// ハンド表記 ("AA", "AKs", "AKo", "JKA", "JKJK") から全コンボを作成
+function getCombosForHand(handStr, jokerMode = JOKER_MODES.NORMAL) {
   const combos = [];
   if (!handStr) return combos;
+
+  if (handStr === "JKJK") {
+    if (jokerMode === JOKER_MODES.DECK_2) {
+      combos.push([JOKER_CARD_KEY, JOKER_CARD_KEY_2]);
+    }
+    return combos;
+  }
+
+  if (handStr.startsWith("JK") && handStr.length === 3) {
+    const r = handStr[2];
+    const jokers =
+      jokerMode === JOKER_MODES.DECK_2
+        ? [JOKER_CARD_KEY, JOKER_CARD_KEY_2]
+        : jokerMode === JOKER_MODES.DECK_1
+        ? [JOKER_CARD_KEY]
+        : [];
+    jokers.forEach(jk => {
+      SUITS.forEach(s => combos.push([jk, `${r}${s}`]));
+    });
+    return combos;
+  }
 
   if (handStr.length === 2) {
     const r = handStr[0];
@@ -134,6 +158,17 @@ function evaluateDraws(normCombo, normBoard) {
 
 // プリフロップ評価 (ボード0枚時)
 function evaluatePreflopCombo(combo) {
+  const j0 = isJokerCard(combo[0]);
+  const j1 = isJokerCard(combo[1]);
+  if (j0 && j1) {
+    return { score: 100, handName: "ダブルジョーカー" };
+  }
+  if (j0 || j1) {
+    const normalCard = j0 ? combo[1] : combo[0];
+    const r = RANK_VALUES[normalCard[0]] || 14;
+    return { score: Math.round(70 + (r / 14) * 28), handName: "ジョーカーペア" };
+  }
+
   const r1 = RANK_VALUES[combo[0][0]];
   const r2 = RANK_VALUES[combo[1][0]];
   const isPair = combo[0][0] === combo[1][0];
@@ -291,8 +326,8 @@ function evaluateSingleCombo(combo, board) {
   // オーバーカード補正
   const nonJokerBoardRanks = normBoard.filter(c => !isJokerCard(c)).map(c => RANK_VALUES[c[0]]).filter(Boolean);
   const maxBoardRank = nonJokerBoardRanks.length > 0 ? Math.max(...nonJokerBoardRanks) : 0;
-  const c1Rank = RANK_VALUES[normCombo[0][0]];
-  const c2Rank = RANK_VALUES[normCombo[1][0]];
+  const c1Rank = isJokerCard(normCombo[0]) ? 0 : (RANK_VALUES[normCombo[0][0]] || 0);
+  const c2Rank = isJokerCard(normCombo[1]) ? 0 : (RANK_VALUES[normCombo[1][0]] || 0);
   let overcards = 0;
   if (c1Rank > maxBoardRank) overcards++;
   if (c2Rank > maxBoardRank) overcards++;
@@ -321,15 +356,15 @@ function filterBoardByStreet(board = [], street = "") {
   return valid;
 }
 
-export function calculateHandScore(hand, board = [], street = "") {
-  const result = getHandEvaluation(hand, board, street);
+export function calculateHandScore(hand, board = [], street = "", jokerMode = JOKER_MODES.NORMAL) {
+  const result = getHandEvaluation(hand, board, street, jokerMode);
   return result.score;
 }
 
-export function getHandEvaluation(hand, board = [], street = "") {
+export function getHandEvaluation(hand, board = [], street = "", jokerMode = JOKER_MODES.NORMAL) {
   const targetBoard = filterBoardByStreet(board, street);
   const boardSet = new Set(targetBoard);
-  const combos = getCombosForHand(hand);
+  const combos = getCombosForHand(hand, jokerMode);
 
   const validCombos = combos.filter(
     combo => {

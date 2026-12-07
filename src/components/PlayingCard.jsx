@@ -1,6 +1,6 @@
 // src/components/PlayingCard.jsx
 import React from "react";
-import { isJokerCard } from "../utilities/card";
+import { isJokerCard, JOKER_CARD_KEY_2 } from "../utilities/card";
 
 /**
  * レスポンシブ対応版：ポーカーカードコンポーネント
@@ -37,13 +37,17 @@ export default function PlayingCard({ cardKey }) {
 
   // ▼ ジョーカーの場合
   if (isJokerCard(cardKey)) {
+    const isSecond = cardKey === JOKER_CARD_KEY_2;
+    const label = isSecond ? "JK2" : "JK";
     return (
       <div style={{
         ...cardBaseStyle,
-        background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
+        background: isSecond
+          ? "linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)"
+          : "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
         boxShadow: "0 4cqi 10cqi rgba(0,0,0,0.25)",
-        color: "#b45309",
-        border: "2px solid #f59e0b",
+        color: isSecond ? "#1d4ed8" : "#b45309",
+        border: isSecond ? "2px solid #3b82f6" : "2px solid #f59e0b",
         fontFamily: "sans-serif",
         fontWeight: "bold",
       }}>
@@ -56,7 +60,7 @@ export default function PlayingCard({ cardKey }) {
           alignItems: "center",
           lineHeight: "0.9"
         }}>
-          <span style={{ fontSize: "15cqi", letterSpacing: "0.5px" }}>JK</span>
+          <span style={{ fontSize: "14cqi", letterSpacing: "0.5px" }}>{label}</span>
           <span style={{ fontSize: "14cqi" }}>★</span>
         </div>
 
@@ -65,10 +69,10 @@ export default function PlayingCard({ cardKey }) {
           flexDirection: "column",
           alignItems: "center",
           lineHeight: "1",
-          color: "#9333ea"
+          color: isSecond ? "#0284c7" : "#9333ea"
         }}>
           <span style={{ fontSize: "34cqi" }}>★</span>
-          <span style={{ fontSize: "15cqi", fontWeight: "900", letterSpacing: "0.5px", marginTop: "2cqi", color: "#b45309" }}>JOKER</span>
+          <span style={{ fontSize: "14cqi", fontWeight: "900", letterSpacing: "0.5px", marginTop: "2cqi", color: isSecond ? "#1d4ed8" : "#b45309" }}>JOKER</span>
         </div>
 
         <div style={{
@@ -81,7 +85,7 @@ export default function PlayingCard({ cardKey }) {
           lineHeight: "0.9",
           transform: "rotate(180deg)"
         }}>
-          <span style={{ fontSize: "15cqi", letterSpacing: "0.5px" }}>JK</span>
+          <span style={{ fontSize: "14cqi", letterSpacing: "0.5px" }}>{label}</span>
           <span style={{ fontSize: "14cqi" }}>★</span>
         </div>
       </div>

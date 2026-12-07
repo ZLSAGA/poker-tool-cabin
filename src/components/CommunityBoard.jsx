@@ -1,5 +1,6 @@
 import React from "react";
 import PlayingCard from "./PlayingCard";
+import { JOKER_MODES, isJokerCard, JOKER_CARD_KEY_2 } from "../utilities/card";
 
 const miniLabelStyle = {
   display: "block", fontSize: "9px", color: "#cbd5e1", textAlign: "center", marginTop: "4px", textTransform: "uppercase", letterSpacing: "0.5px"
@@ -21,8 +22,8 @@ export default function CommunityBoard({
   SUITS, 
   handleClearSpecificSlot,
   invalidBoardSlots = [],
-  isJokerHoldem = false,
-  onToggleJokerHoldem
+  jokerMode = JOKER_MODES.NORMAL,
+  onChangeJokerMode
 }) {
   const isFlopComplete = Boolean(board[0] && board[1] && board[2]);
   const isTurnComplete = isFlopComplete && Boolean(board[3]);
@@ -41,6 +42,25 @@ export default function CommunityBoard({
 
   const renderOutCard = (cardKey) => {
     if (!cardKey || cardKey.length < 2) return null;
+
+    if (isJokerCard(cardKey)) {
+      const isSecond = cardKey === JOKER_CARD_KEY_2;
+      return (
+        <span key={cardKey} style={{
+          display: "inline-block",
+          backgroundColor: isSecond ? "#eff6ff" : "#fef3c7",
+          color: isSecond ? "#1d4ed8" : "#b45309",
+          padding: "2px 6px",
+          borderRadius: "4px",
+          border: isSecond ? "1px solid #93c5fd" : "1px solid #f59e0b",
+          fontWeight: "bold",
+          fontSize: "11px",
+          boxShadow: "0 1px 2px rgba(0,0,0,0.05)"
+        }}>
+          ★JK{isSecond ? "2" : ""}
+        </span>
+      );
+    }
 
     const rank = cardKey[0] === "T" ? "10" : cardKey[0];
     const suitChar = cardKey[cardKey.length - 1];
@@ -70,51 +90,61 @@ export default function CommunityBoard({
     <div style={{ marginBottom: "2px", textAlign: "center", width: "100%" }}>
       <div style={{
         display: "flex",
-        justifyContent: "center",
+        justifyContent: "space-between",
         alignItems: "center",
-        position: "relative",
+        gap: "6px",
         borderBottom: "2px solid rgba(255,255,255,0.15)",
         paddingBottom: "3px",
         marginBottom: "4px",
         minHeight: "22px"
       }}>
-        <h3 style={{ color: "#ffc107", margin: 0, fontSize: "12px", letterSpacing: "1px" }}>
+        <div style={{ flex: "1 1 0", minWidth: 0 }} />
+        <h3 style={{ color: "#ffc107", margin: 0, fontSize: "12px", letterSpacing: "1px", whiteSpace: "nowrap", flexShrink: 0 }}>
           COMMUNITY BOARD
         </h3>
-        {onToggleJokerHoldem && (
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={onToggleJokerHoldem}
-            style={{
-              position: "absolute",
-              right: 0,
-              top: "50%",
-              transform: "translateY(-50%)",
-              backgroundColor: isJokerHoldem ? "#ffc107" : "rgba(255,255,255,0.12)",
-              color: isJokerHoldem ? "#1e293b" : "#e2e8f0",
-              border: isJokerHoldem ? "1px solid #f59e0b" : "1px solid rgba(255,255,255,0.28)",
-              borderRadius: "12px",
-              padding: "2px 8px",
+        <div style={{ flex: "1 1 0", minWidth: "fit-content", display: "flex", justifyContent: "flex-end" }}>
+          {onChangeJokerMode && (
+            <select
+              value={jokerMode}
+              disabled={isLoading}
+              onChange={(e) => onChangeJokerMode(e.target.value)}
+              aria-label="Joker Holdem ルール切り替え"
+              style={{
+                maxWidth: "100%",
+                backgroundColor: jokerMode !== JOKER_MODES.NORMAL ? "#ffc107" : "rgba(15, 23, 42, 0.75)",
+              color: jokerMode !== JOKER_MODES.NORMAL ? "#1e293b" : "#f8fafc",
+              border: jokerMode !== JOKER_MODES.NORMAL ? "1px solid #f59e0b" : "1px solid rgba(255,255,255,0.3)",
+              borderRadius: "8px",
+              padding: "2px 6px",
               fontSize: "10px",
               fontWeight: "bold",
               cursor: isLoading ? "not-allowed" : "pointer",
-              boxShadow: isJokerHoldem ? "0 0 8px rgba(255,193,7,0.5)" : "none",
-              transition: "all 0.15s ease",
-              whiteSpace: "nowrap"
+              outline: "none",
+              boxShadow: jokerMode !== JOKER_MODES.NORMAL ? "0 0 8px rgba(255,193,7,0.4)" : "none"
             }}
-            title="ONにするとFlop 1枚目にJoker（ワイルドカード）が固定されます"
           >
-            Joker Holdem : {isJokerHoldem ? "ON" : "OFF"}
-          </button>
-        )}
+            <option value={JOKER_MODES.NORMAL} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
+              No Limit Hold'em (52枚)
+            </option>
+            <option value={JOKER_MODES.FLOP_JOKER} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
+              Joker Hold'em: Flop固定 (52枚)
+            </option>
+            <option value={JOKER_MODES.DECK_1} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
+              Joker Hold'em: 1枚入り (53枚)
+            </option>
+            <option value={JOKER_MODES.DECK_2} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
+              Joker Hold'em: 2枚入り (54枚)
+            </option>
+            </select>
+          )}
+        </div>
       </div>
 
       <div style={{ display: "flex", justifyContent: "center", gap: "8px", alignItems: "flex-start", marginTop: "4px", width: "100%", maxWidth: "450px", margin: "4px auto 0" }}>
         {/* Flop 1 ~ 3 */}
         {[0, 1, 2].map((idx) => {
           const isInvalid = invalidBoardSlots.includes(idx);
-          const isFixedJoker = isJokerHoldem && idx === 0;
+          const isFixedJoker = jokerMode === JOKER_MODES.FLOP_JOKER && idx === 0;
           return (
             <div key={idx} style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 1 0", minWidth: 0 }}>
               <div 

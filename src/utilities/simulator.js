@@ -3,12 +3,12 @@ import { createDeck, filterDeck, solvePokerHand } from './card';
 import pokersolver from 'pokersolver';
 const { Hand } = pokersolver;
 
-// ★ 第5引数に exposedCards を追加 (デフォルトは空配列)
-export function calculateEquity(p1, p2, board, iterations = 30000, exposedCards = []) {
+// ★ 第5引数に exposedCards、第6引数に jokerMode を追加
+export function calculateEquity(p1, p2, board, iterations = 30000, exposedCards = [], jokerMode = 'normal') {
   const needCards = 5 - board.length;
 
   if (p1.isRange || p2.isRange || needCards >= 4) {
-    const result = runMonteCarlo(p1, p2, board, iterations, exposedCards); 
+    const result = runMonteCarlo(p1, p2, board, iterations, exposedCards, jokerMode); 
 
     let reason = "";
     if (p1.isRange || p2.isRange) {
@@ -27,7 +27,7 @@ export function calculateEquity(p1, p2, board, iterations = 30000, exposedCards 
     };
   }
 
-  const result = runExactEnumeration(p1.hand, p2.hand, board, exposedCards);
+  const result = runExactEnumeration(p1.hand, p2.hand, board, exposedCards, jokerMode);
   return {
     p1Equity: result.p1Equity,
     p2Equity: result.p2Equity,
@@ -39,8 +39,8 @@ export function calculateEquity(p1, p2, board, iterations = 30000, exposedCards 
 }
 
 // 全探索の実行
-function runExactEnumeration(hand1, hand2, board, exposedCards = []) {
-  const baseDeck = createDeck();
+function runExactEnumeration(hand1, hand2, board, exposedCards = [], jokerMode = 'normal') {
+  const baseDeck = createDeck(jokerMode);
   const allUsedCards = [];
   hand1.forEach(c => allUsedCards.push(c));
   hand2.forEach(c => allUsedCards.push(c));
@@ -119,12 +119,12 @@ function runExactEnumeration(hand1, hand2, board, exposedCards = []) {
 }
 
 // モンテカルロ法の実行
-function runMonteCarlo(p1, p2, board, iterations, exposedCards = []) {
+function runMonteCarlo(p1, p2, board, iterations, exposedCards = [], jokerMode = 'normal') {
   let p1Wins = 0;
   let p2Wins = 0;
   let ties = 0;
 
-  const baseDeck = createDeck();
+  const baseDeck = createDeck(jokerMode);
   const needCards = 5 - board.length;
 
   const boardAndExposed = new Set([...board, ...exposedCards]);

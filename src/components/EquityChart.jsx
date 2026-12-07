@@ -122,7 +122,7 @@ const CustomBarTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-export default function EquityChart({ historyData, boardCards = [], style, isPc = false, activeTab: controlledActiveTab, setActiveTab: setControlledActiveTab, windowSize }) {
+export default function EquityChart({ historyData, boardCards = [], style, isPc = false, activeTab: controlledActiveTab, setActiveTab: setControlledActiveTab, windowSize, jokerMode = 'normal' }) {
   const [localActiveTab, setLocalActiveTab] = useState('equity'); // 'equity' | 'hands' | 'heatmap'
   const activeTab = controlledActiveTab !== undefined ? controlledActiveTab : localActiveTab;
   const setActiveTab = setControlledActiveTab || setLocalActiveTab;
@@ -286,7 +286,7 @@ export default function EquityChart({ historyData, boardCards = [], style, isPc 
 
         {/* ヒートマップ専用コンポーネントを呼び出す (固定高度 contentHeight を渡す) */}
         {activeTab === 'heatmap' && (
-          <HeatmapSection board={validBoardCards} isPc={isPc} height={contentHeight} windowSize={windowSize} />
+          <HeatmapSection board={validBoardCards} isPc={isPc} height={contentHeight} windowSize={windowSize} jokerMode={jokerMode} />
         )}
 
       </div>

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { getHandEvaluation } from './pokerEvaluator';
-import { isJokerCard, solvePokerHand } from '../utilities/card';
+import { JOKER_CARD_KEY, JOKER_CARD_KEY_2, JOKER_MODES, isJokerCard, solvePokerHand } from '../utilities/card';
 
 // ランク順序（インデックスが小さいほど強い）
 const RANK_ORDER = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
@@ -10,11 +10,21 @@ const SUITS = ['s', 'h', 'd', 'c']; // ♠, ♥, ♦, ♣
  * 抽象ハンド（"55", "AKs", "A7o"）とボードから重なりのない具体カードを生成するヘルパー
  */
 function getConcreteHandCards(hand, parsedBoard) {
+  if (hand === 'JKJK') {
+    return [{ rank: 'O', suit: 'r' }, { rank: 'O', suit: 'b' }];
+  }
   const usedSuitsByRank = {};
   parsedBoard.forEach(c => {
     if (!usedSuitsByRank[c.rank]) usedSuitsByRank[c.rank] = new Set();
     usedSuitsByRank[c.rank].add(c.suit);
   });
+
+  if (hand.startsWith('JK') && hand.length === 3) {
+    const r = hand[2];
+    const used = usedSuitsByRank[r] || new Set();
+    const s = SUITS.find(suit => !used.has(suit)) || 's';
+    return [{ rank: 'O', suit: 'r' }, { rank: r, suit: s }];
+  }
 
   const r1 = hand[0];
   const r2 = hand[1];
@@ -171,6 +181,10 @@ function getStraightKeyRanks(boardRanks) {
  */
 function calculateBonusDetails(hand, board = []) {
   if (!hand || !board || board.length === 0) {
+    return { totalBonus: 0, breakdown: [] };
+  }
+
+  if (hand.startsWith('JK')) {
     return { totalBonus: 0, breakdown: [] };
   }
 
@@ -336,13 +350,21 @@ function getRelativeRedWhiteBlueGradient(normalizedScore) {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-export function HeatmapSection({ board = [], isPc = false, height, windowSize }) {
+export function HeatmapSection({ board = [], isPc = false, height, windowSize, jokerMode = JOKER_MODES.NORMAL }) {
   const [currentStreet, setCurrentStreet] = useState('Flop');
   const [isSorted, setIsSorted] = useState(false);
   const [selectedHand, setSelectedHand] = useState('AA');
 
   const streets = ['Preflop', 'Flop', 'Turn', 'River'];
   const ranks = RANK_ORDER;
+  const hasDeckJoker = jokerMode === JOKER_MODES.DECK_1 || jokerMode === JOKER_MODES.DECK_2;
+  const jokerHands = useMemo(() => {
+    if (!hasDeckJoker) return [];
+    return [
+      ...ranks.map(r => `JK${r}`),
+      ...(jokerMode === JOKER_MODES.DECK_2 ? ['JKJK'] : [])
+    ];
+  }, [hasDeckJoker, jokerMode, ranks]);
 
   const activeBoard = useMemo(() => {
     const fullBoard = Array.isArray(board) ? board.filter(Boolean) : [];
@@ -373,7 +395,7 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize })
           let evaluation = null;
 
           try {
-            evaluation = getHandEvaluation(hand, activeBoard, currentStreet);
+            evaluation = getHandEvaluation(hand, activeBoard, currentStreet, jokerMode);
             baseScore = evaluation?.score ?? 0;
           } catch (e) {
             baseScore = 0;
@@ -392,8 +414,25 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize })
       });
     });
 
+    jokerHands.forEach(hand => {
+      let baseScore = 0;
+      let evaluation = null;
+      try {
+        evaluation = getHandEvaluation(hand, activeBoard, currentStreet, jokerMode);
+        baseScore = evaluation?.score ?? 0;
+      } catch (e) {
+        baseScore = 0;
+      }
+      const baseBreakdown = parseBaseScoreBreakdown(evaluation, baseScore, hand, activeBoard);
+      const finalScore = Math.min(100, Math.max(0, baseScore));
+      if (finalScore > currentMax) {
+        currentMax = finalScore;
+      }
+      map[hand] = { baseScore, baseBreakdown, totalBonus: 0, bonusBreakdown: [], finalScore };
+    });
+
     return { handScoresMap: map, maxScore: currentMax || 1 };
-  }, [activeBoard, currentStreet, ranks]);
+  }, [activeBoard, currentStreet, ranks, jokerHands, jokerMode]);
 
   const selectedHandData = handScoresMap[selectedHand] || {
     baseScore: 0,
@@ -493,6 +532,68 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize })
             })
           )}
         </div>
+
+        {hasDeckJoker && (
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(${jokerHands.length}, 1fr)`,
+            gap: '2px',
+            backgroundColor: '#0f172a',
+            padding: '4px',
+            borderRadius: '8px',
+            border: '1px solid #f59e0b',
+            width: '100%',
+            maxWidth: isRowLayout ? gridHeight : '100%',
+            marginTop: '4px',
+            boxSizing: 'border-box'
+          }}>
+            {jokerHands.map(hand => {
+              const { finalScore } = handScoresMap[hand] || { finalScore: 0 };
+              const normalizedScore = (finalScore / maxScore) * 100;
+
+              let bgColor = getRelativeRedWhiteBlueGradient(normalizedScore);
+              let textColor = (normalizedScore >= 15 && normalizedScore <= 50) ? '#0f172a' : '#ffffff';
+
+              if (isSorted && finalScore < 50) {
+                bgColor = '#334155';
+                textColor = '#94a3b8';
+              }
+
+              const isSelected = selectedHand === hand;
+
+              return (
+                <button
+                  key={hand}
+                  onClick={() => setSelectedHand(hand)}
+                  style={{
+                    aspectRatio: '1 / 1',
+                    backgroundColor: bgColor,
+                    color: textColor,
+                    border: isSelected ? '2px solid #fbbf24' : 'none',
+                    borderRadius: '3px',
+                    fontSize: isRowLayout ? 'clamp(7px, 0.75vw, 10px)' : 'clamp(5.5px, 1.4vw, 9px)',
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 0,
+                    overflow: 'hidden',
+                    whiteSpace: 'nowrap',
+                    lineHeight: 1,
+                    boxShadow: isSelected ? '0 0 8px rgba(251, 191, 36, 0.8)' : 'none',
+                    transform: isSelected ? 'scale(1.08)' : 'scale(1)',
+                    zIndex: isSelected ? 2 : 1,
+                    transition: 'all 0.15s ease'
+                  }}
+                  title={`${hand}: スコア ${finalScore} (相対 ${Math.round(normalizedScore)}%)`}
+                >
+                  {hand}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 【下部/右側】コントロールパネル（ボタン群） */}

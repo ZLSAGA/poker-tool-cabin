@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { calculateEquity } from "./utilities/simulator";
-import { JOKER_CARD_KEY, isJokerCard, solvePokerHand } from "./utilities/card";
+import { JOKER_CARD_KEY, JOKER_CARD_KEY_2, JOKER_MODES, isJokerCard, solvePokerHand, createDeck } from "./utilities/card";
 import pokersolver from "pokersolver";
 const { Hand } = pokersolver;
 
@@ -52,9 +52,8 @@ function evaluateHandCategory(cards) {
   }
 }
 
-function calculateHandDistribution(p1Data, p2Data, currentBoard, samples = 500) {
-  const allCards = [];
-  RANKS.forEach(r => SUITS.forEach(s => allCards.push(`${r}${s.key}`)));
+function calculateHandDistribution(p1Data, p2Data, currentBoard, samples = 500, jokerMode = JOKER_MODES.NORMAL) {
+  const allCards = createDeck(jokerMode).map(c => c.key);
 
   const p1Counts = { highCard: 0, onePair: 0, twoPair: 0, threeCard: 0, straight: 0, flush: 0, fullHousePlus: 0 };
   const p2Counts = { highCard: 0, onePair: 0, twoPair: 0, threeCard: 0, straight: 0, flush: 0, fullHousePlus: 0 };
@@ -128,10 +127,16 @@ function calculateHandDistribution(p1Data, p2Data, currentBoard, samples = 500) 
   };
 }
 
-function expandRange(rangeArray) {
+function expandRange(rangeArray, jokerMode = JOKER_MODES.NORMAL) {
   const suits = ['h', 'd', 'c', 's']; const combos = [];
   rangeArray.forEach(pair => {
-    if (pair.length === 2) {
+    if (pair === 'JKJK') {
+      if (jokerMode === JOKER_MODES.DECK_2) combos.push([JOKER_CARD_KEY, JOKER_CARD_KEY_2]);
+    } else if (pair.startsWith('JK') && pair.length === 3) {
+      const r = pair[2];
+      const jokers = jokerMode === JOKER_MODES.DECK_2 ? [JOKER_CARD_KEY, JOKER_CARD_KEY_2] : jokerMode === JOKER_MODES.DECK_1 ? [JOKER_CARD_KEY] : [];
+      jokers.forEach(jk => suits.forEach(s => combos.push([jk, `${r}${s}`])));
+    } else if (pair.length === 2) {
       const r = pair[0];
       for (let i = 0; i < suits.length; i++) {
         for (let j = i + 1; j < suits.length; j++) combos.push([`${r}${suits[i]}`, `${r}${suits[j]}`]);
@@ -146,8 +151,8 @@ function expandRange(rangeArray) {
   return combos;
 }
 
-function getAnyRange() {
-  const deck = []; RANKS.forEach(r => SUITS.forEach(s => deck.push(`${r}${s.key}`)));
+function getAnyRange(jokerMode = JOKER_MODES.NORMAL) {
+  const deck = createDeck(jokerMode).map(c => c.key);
   const combos = [];
   for (let i = 0; i < deck.length; i++) {
     for (let j = i + 1; j < deck.length; j++) combos.push([deck[i], deck[j]]);
@@ -177,7 +182,7 @@ export default function App() {
   const [callAmount, setCallAmount] = useState("5");
   const [equityHistory, setEquityHistory] = useState(null);
   const [invalidBoardSlots, setInvalidBoardSlots] = useState([]);
-  const [isJokerHoldem, setIsJokerHoldem] = useState(false);
+  const [jokerMode, setJokerMode] = useState(JOKER_MODES.NORMAL);
   const [windowSize, setWindowSize] = useState({
     width: typeof window !== "undefined" ? window.innerWidth : 1024,
     height: typeof window !== "undefined" ? window.innerHeight : 768
@@ -204,7 +209,7 @@ export default function App() {
   ];
 
   const saveToHistory = () => {
-    setHistory(prev => [...prev, { board: [...board], p1Hand: [...p1Hand], p2Hand: [...p2Hand], exposedCards: [...exposedCards], isJokerHoldem }]);
+    setHistory(prev => [...prev, { board: [...board], p1Hand: [...p1Hand], p2Hand: [...p2Hand], exposedCards: [...exposedCards], jokerMode }]);
   };
 
   const handleUndo = () => {
@@ -213,31 +218,42 @@ export default function App() {
     setHistory(prev => prev.slice(0, -1));
     setBoard(previousState.board); setP1Hand(previousState.p1Hand); setP2Hand(previousState.p2Hand);
     setExposedCards(previousState.exposedCards || ["", "", "", "", "", ""]);
-    if (typeof previousState.isJokerHoldem === "boolean") {
-      setIsJokerHoldem(previousState.isJokerHoldem);
+    if (previousState.jokerMode) {
+      setJokerMode(previousState.jokerMode);
     }
     setActiveSlot(null);
     setErrorMessage("");
     setEquityHistory(null);
   };
 
-  const handleToggleJokerHoldem = () => {
-    if (isLoading) return;
+  const handleChangeJokerMode = (nextMode) => {
+    if (isLoading || nextMode === jokerMode) return;
     saveToHistory();
-    const nextMode = !isJokerHoldem;
-    setIsJokerHoldem(nextMode);
-    setBoard(prev => {
-      const nextBoard = [...prev];
-      if (nextMode) {
-        nextBoard[0] = JOKER_CARD_KEY;
-      } else if (isJokerCard(nextBoard[0])) {
-        nextBoard[0] = "";
-      }
-      return nextBoard;
+    const prevMode = jokerMode;
+    setJokerMode(nextMode);
+
+    const stripDisallowedJokers = (cards) => cards.map(c => {
+      if (!isJokerCard(c)) return c;
+      if (nextMode === JOKER_MODES.NORMAL || nextMode === JOKER_MODES.FLOP_JOKER) return "";
+      if (nextMode === JOKER_MODES.DECK_1 && c === JOKER_CARD_KEY_2) return "";
+      return c;
     });
-    if (nextMode && activeSlot?.target === "board" && activeSlot?.index === 0) {
-      setActiveSlot(null);
-    }
+
+    setP1Hand(prev => stripDisallowedJokers(prev));
+    setP2Hand(prev => stripDisallowedJokers(prev));
+    setExposedCards(prev => stripDisallowedJokers(prev));
+    setBoard(prev => {
+      const cleaned = stripDisallowedJokers(prev);
+      if (prevMode === JOKER_MODES.FLOP_JOKER && nextMode !== JOKER_MODES.FLOP_JOKER && isJokerCard(prev[0])) {
+        cleaned[0] = "";
+      }
+      if (nextMode === JOKER_MODES.FLOP_JOKER) {
+        cleaned[0] = JOKER_CARD_KEY;
+      }
+      return cleaned;
+    });
+
+    setActiveSlot(null);
     setOuts(null);
     setEquityHistory(null);
     setResult(null);
@@ -248,7 +264,7 @@ export default function App() {
   const handleSelectCard = (cardKey) => {
     if (!activeSlot || isLoading) return;
     const { target, index } = activeSlot;
-    if (isJokerHoldem && target === "board" && index === 0) return;
+    if (jokerMode === JOKER_MODES.FLOP_JOKER && target === "board" && index === 0) return;
     if (usedCards.includes(cardKey)) {
       let currentSlotCard = target === "p1" ? p1Hand[index] : target === "p2" ? p2Hand[index] : target === "exposed" ? exposedCards[index] : board[index];
       if (currentSlotCard !== cardKey) return;
@@ -271,7 +287,7 @@ export default function App() {
 
   const handleClearSpecificSlot = (target, index) => {
     if (isLoading) return;
-    if (isJokerHoldem && target === "board" && index === 0) return;
+    if (jokerMode === JOKER_MODES.FLOP_JOKER && target === "board" && index === 0) return;
     let currentCard = target === "p1" ? p1Hand[index] : target === "p2" ? p2Hand[index] : target === "exposed" ? exposedCards[index] : board[index];
     if (currentCard === "") return;
 
@@ -301,12 +317,13 @@ export default function App() {
 
   const handleClearBoard = () => {
     if (isLoading) return;
-    const isBoardDefault = isJokerHoldem
+    const isFlopJoker = jokerMode === JOKER_MODES.FLOP_JOKER;
+    const isBoardDefault = isFlopJoker
       ? (board[0] === JOKER_CARD_KEY && board.slice(1).every(c => c === ""))
       : board.every(c => c === "");
     if (isBoardDefault) return;
     saveToHistory();
-    setBoard(isJokerHoldem ? [JOKER_CARD_KEY, "", "", "", ""] : ["", "", "", "", ""]);
+    setBoard(isFlopJoker ? [JOKER_CARD_KEY, "", "", "", ""] : ["", "", "", "", ""]);
     setActiveSlot(prev => prev?.target === "board" ? null : prev);
     setInvalidBoardSlots([]);
     setResult(null); setTime(null); setErrorMessage(""); setOuts(null);
@@ -315,22 +332,23 @@ export default function App() {
 
   const handleClearAll = () => {
     if (isLoading) return;
-    const isBoardDefault = isJokerHoldem
+    const isFlopJoker = jokerMode === JOKER_MODES.FLOP_JOKER;
+    const isBoardDefault = isFlopJoker
       ? (board[0] === JOKER_CARD_KEY && board.slice(1).every(c => c === ""))
       : board.every(c => c === "");
     if (isBoardDefault && p1Hand.every(c => c === "") && p2Hand.every(c => c === "") && exposedCards.every(c => c === "")) return;
     saveToHistory();
-    setBoard(isJokerHoldem ? [JOKER_CARD_KEY, "", "", "", ""] : ["", "", "", "", ""]); setP1Hand(["", ""]); setP2Hand(["", ""]); setExposedCards(["", "", "", "", "", ""]);
+    setBoard(isFlopJoker ? [JOKER_CARD_KEY, "", "", "", ""] : ["", "", "", "", ""]); setP1Hand(["", ""]); setP2Hand(["", ""]); setExposedCards(["", "", "", "", "", ""]);
     setActiveSlot(null); setInvalidBoardSlots([]); setResult(null); setTime(null); setErrorMessage(""); setOuts(null);
     setEquityHistory(null);
   };
 
   const getPlayerData = (selectValue, customHand) => {
-    if (selectValue === "strong") return { isRange: true, range: expandRange(RANGE_STRONG) };
-    if (selectValue === "medium") return { isRange: true, range: expandRange(RANGE_MEDIUM) };
-    if (selectValue === "weak") return { isRange: true, range: expandRange(RANGE_WEAK) };
-    if (selectValue === "any") return { isRange: true, range: getAnyRange() };
-    if (selectValue === "myRange") return { isRange: true, range: expandRange(myRange) };
+    if (selectValue === "strong") return { isRange: true, range: expandRange(RANGE_STRONG, jokerMode) };
+    if (selectValue === "medium") return { isRange: true, range: expandRange(RANGE_MEDIUM, jokerMode) };
+    if (selectValue === "weak") return { isRange: true, range: expandRange(RANGE_WEAK, jokerMode) };
+    if (selectValue === "any") return { isRange: true, range: getAnyRange(jokerMode) };
+    if (selectValue === "myRange") return { isRange: true, range: expandRange(myRange, jokerMode) };
     return { isRange: false, hand: customHand };
   };
 
@@ -342,7 +360,7 @@ export default function App() {
     const deadCards = exposedCards.filter(Boolean);
     const errorMessages = [];
 
-    if (isJokerHoldem) {
+    if (jokerMode === JOKER_MODES.FLOP_JOKER) {
       const extraFlopCards = [board[1], board[2]];
       const filledExtraFlopCount = extraFlopCards.filter((c) => c !== "").length;
       if (filledExtraFlopCount > 0 && filledExtraFlopCount < 2) {
@@ -441,7 +459,7 @@ export default function App() {
 
           const toStandardCard = (c) => {
             if (!c) return "";
-            if (isJokerCard(c)) return JOKER_CARD_KEY;
+            if (isJokerCard(c)) return c === JOKER_CARD_KEY_2 ? JOKER_CARD_KEY_2 : JOKER_CARD_KEY;
             let str = String(c).trim().replace(/^10/, "T");
             if (str.length < 2) return "";
 
@@ -462,12 +480,7 @@ export default function App() {
           const boardCards = targetBoard.map(toStandardCard).filter(Boolean);
           const expCards = deadCards.map(toStandardCard).filter(Boolean);
 
-          const allCards = [];
-          RANKS.forEach((r) => {
-            ['s', 'h', 'd', 'c'].forEach((sKey) => {
-              allCards.push(`${r}${sKey}`);
-            });
-          });
+          const allCards = createDeck(jokerMode).map(c => c.key);
 
           const currentUsed = new Set([...p1Cards, ...p2Cards, ...boardCards, ...expCards]);
           const remainingCards = allCards.filter((c) => !currentUsed.has(c));
@@ -510,7 +523,7 @@ export default function App() {
         };
 
         const formatHistoryItem = (label, res, targetBoard, outs = null) => {
-          const dist = calculateHandDistribution(p1Data, p2Data, targetBoard);
+          const dist = calculateHandDistribution(p1Data, p2Data, targetBoard, 500, jokerMode);
 
           return {
             label,
@@ -537,31 +550,31 @@ export default function App() {
           };
         };
 
-        const equityResult = calculateEquity(p1Data, p2Data, currentBoard, mainIterations, deadCards);
+        const equityResult = calculateEquity(p1Data, p2Data, currentBoard, mainIterations, deadCards, jokerMode);
 
         const historyData = [];
 
-        const preflopBoard = isJokerHoldem ? [JOKER_CARD_KEY] : [];
-        const preflopRes = calculateEquity(p1Data, p2Data, preflopBoard, historyIterations, deadCards);
+        const preflopBoard = jokerMode === JOKER_MODES.FLOP_JOKER ? [JOKER_CARD_KEY] : [];
+        const preflopRes = calculateEquity(p1Data, p2Data, preflopBoard, historyIterations, deadCards, jokerMode);
         historyData.push(formatHistoryItem("Preflop", preflopRes, preflopBoard, null));
 
         if (currentBoard.length >= 3) {
           const flopBoard = currentBoard.slice(0, 3);
-          const flopRes = calculateEquity(p1Data, p2Data, flopBoard, historyIterations, deadCards);
+          const flopRes = calculateEquity(p1Data, p2Data, flopBoard, historyIterations, deadCards, jokerMode);
           const flopOuts = getOutsForStreet(flopBoard);
           historyData.push(formatHistoryItem("Flop", flopRes, flopBoard, flopOuts));
         }
 
         if (currentBoard.length >= 4) {
           const turnBoard = currentBoard.slice(0, 4);
-          const turnRes = calculateEquity(p1Data, p2Data, turnBoard, historyIterations, deadCards);
+          const turnRes = calculateEquity(p1Data, p2Data, turnBoard, historyIterations, deadCards, jokerMode);
           const turnOuts = getOutsForStreet(turnBoard);
           historyData.push(formatHistoryItem("Turn", turnRes, turnBoard, turnOuts));
         }
 
         if (currentBoard.length === 5) {
           const riverBoard = currentBoard.slice(0, 5);
-          const riverRes = calculateEquity(p1Data, p2Data, riverBoard, historyIterations, deadCards);
+          const riverRes = calculateEquity(p1Data, p2Data, riverBoard, historyIterations, deadCards, jokerMode);
           historyData.push(formatHistoryItem("River", riverRes, riverBoard, null));
         }
 
@@ -651,7 +664,7 @@ export default function App() {
         }}>
           {/* 左カラム */}
           <div style={{ flex: isPc ? "1 1 50%" : "none", display: "flex", flexDirection: "column", justifyContent: "flex-start", gap: dynamicColumnGap }}>
-            <CommunityBoard board={board} isLoading={isLoading} activeSlot={activeSlot} setActiveSlot={setActiveSlot} getSlotStyle={getSlotStyle} outs={outs} SUITS={SUITS} handleClearSpecificSlot={handleClearSpecificSlot} invalidBoardSlots={invalidBoardSlots} isJokerHoldem={isJokerHoldem} onToggleJokerHoldem={handleToggleJokerHoldem}/>
+            <CommunityBoard board={board} isLoading={isLoading} activeSlot={activeSlot} setActiveSlot={setActiveSlot} getSlotStyle={getSlotStyle} outs={outs} SUITS={SUITS} handleClearSpecificSlot={handleClearSpecificSlot} invalidBoardSlots={invalidBoardSlots} jokerMode={jokerMode} onChangeJokerMode={handleChangeJokerMode}/>
             <ExposedSection exposedCards={exposedCards} isLoading={isLoading} activeSlot={activeSlot} setActiveSlot={setActiveSlot} getSlotStyle={getSlotStyle} handleClearSpecificSlot={handleClearSpecificSlot} />
             <PlayerSection isLoading={isLoading} p1Select={p1Select} setP1Select={setP1Select} p2Select={p2Select} setP2Select={setP2Select} p1Hand={p1Hand} p2Hand={p2Hand} setActiveSlot={setActiveSlot} getSlotStyle={getSlotStyle} getRangeLabel={getRangeLabel} result={result} handleClearSpecificSlot={handleClearSpecificSlot} />
             
@@ -687,6 +700,7 @@ export default function App() {
               activeTab={activeTab}
               setActiveTab={setActiveTab}
               windowSize={windowSize}
+              jokerMode={jokerMode}
               style={{ display: "flex", flexDirection: "column", justifyContent: "center" }} 
             />
 
@@ -770,9 +784,10 @@ export default function App() {
         SUITS={SUITS}
         usedCards={usedCards}
         handleSelectCard={handleSelectCard}
+        jokerMode={jokerMode}
       />
 
-      <RangeModal isRangeModalOpen={isRangeModalOpen} setIsRangeModalOpen={setIsRangeModalOpen} myRange={myRange} setMyRange={setMyRange} RANKS={RANKS} />
+      <RangeModal isRangeModalOpen={isRangeModalOpen} setIsRangeModalOpen={setIsRangeModalOpen} myRange={myRange} setMyRange={setMyRange} RANKS={RANKS} jokerMode={jokerMode} />
       <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
     </div>
   );

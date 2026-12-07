@@ -1,4 +1,5 @@
 import React from "react";
+import { JOKER_MODES } from "../utilities/card";
 
 // 標準的なハンドの強さ順（PokerStove / Equilab準拠の169通りすべてを網羅）
 const HAND_RANKING_ORDER = [
@@ -17,28 +18,44 @@ const HAND_RANKING_ORDER = [
 ];
 
 // ハンド表記からコンボ数を返す関数
-const getComboCount = (hand) => {
+const getComboCount = (hand, jokerMode = JOKER_MODES.NORMAL) => {
+  if (hand === "JKJK") return jokerMode === JOKER_MODES.DECK_2 ? 1 : 0;
+  if (hand.startsWith("JK") && hand.length === 3) {
+    if (jokerMode === JOKER_MODES.DECK_2) return 8;
+    if (jokerMode === JOKER_MODES.DECK_1) return 4;
+    return 0;
+  }
   if (hand.length === 2) return 6;    // ポケットペア
   if (hand.endsWith("s")) return 4;   // スーテッド
   if (hand.endsWith("o")) return 12;  // オフスーテッド
   return 0;
 };
 
-export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRange, setMyRange, RANKS }) {
+export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRange, setMyRange, RANKS, jokerMode = JOKER_MODES.NORMAL }) {
   if (!isRangeModalOpen) return null;
 
+  const hasDeckJoker = jokerMode === JOKER_MODES.DECK_1 || jokerMode === JOKER_MODES.DECK_2;
+  const totalDeckCombos = jokerMode === JOKER_MODES.DECK_2 ? 1431 : jokerMode === JOKER_MODES.DECK_1 ? 1378 : 1326;
+  const jokerHands = hasDeckJoker
+    ? [
+        ...RANKS.map(r => `JK${r}`),
+        ...(jokerMode === JOKER_MODES.DECK_2 ? ["JKJK"] : [])
+      ]
+    : [];
+
   // 現在選択されている全ハンドの合計コンボ数と％を計算
-  const currentCombos = myRange.reduce((sum, hand) => sum + getComboCount(hand), 0);
-  const currentPercentage = ((currentCombos / 1326) * 100).toFixed(1);
+  const currentCombos = myRange.reduce((sum, hand) => sum + getComboCount(hand, jokerMode), 0);
+  const currentPercentage = ((currentCombos / totalDeckCombos) * 100).toFixed(1);
 
   // 指定された上位％に最も近くなるようハンドを自動選択する関数
   const handleSelectPercentage = (pct) => {
-    const targetCombos = 1326 * (pct / 100);
+    const targetCombos = totalDeckCombos * (pct / 100);
     let total = 0;
     const newRange = [];
+    const orderedHands = [...jokerHands, ...HAND_RANKING_ORDER];
     
-    for (const hand of HAND_RANKING_ORDER) {
-      const c = getComboCount(hand);
+    for (const hand of orderedHands) {
+      const c = getComboCount(hand, jokerMode);
       if (total + c <= targetCombos) {
         newRange.push(hand);
         total += c;
@@ -88,7 +105,7 @@ export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRa
 
         <div style={{ backgroundColor: "#f1f5f9", padding: "10px", borderRadius: "8px", marginBottom: "15px", textAlign: "center", fontSize: "13px", color: "#1e293b", fontWeight: "bold", border: "1px solid #e2e8f0" }}>
           現在の選択レンジ: <span style={{ color: "#2563eb", fontSize: "16px" }}>{currentPercentage}%</span> 
-          <span style={{ fontSize: "11px", color: "#64748b", marginLeft: "8px" }}>({currentCombos} / 1326 コンボ)</span>
+          <span style={{ fontSize: "11px", color: "#64748b", marginLeft: "8px" }}>({currentCombos} / {totalDeckCombos} コンボ)</span>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "10px", backgroundColor: "#f8fafc", padding: "12px", borderRadius: "8px", marginBottom: "15px", border: "1px solid #e2e8f0" }}>
@@ -109,7 +126,7 @@ export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRa
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", borderTop: "1px dashed #e2e8f0", paddingTop: "8px" }}>
             <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "bold", minWidth: "75px" }}>全体操作:</span>
-            <button onClick={() => setMyRange([...HAND_RANKING_ORDER])} style={{ ...btnStyle, color: "#16a34a", borderColor: "#bbf7d0" }}>全選択 (100%)</button>
+            <button onClick={() => setMyRange([...HAND_RANKING_ORDER, ...jokerHands])} style={{ ...btnStyle, color: "#16a34a", borderColor: "#bbf7d0" }}>全選択 (100%)</button>
             <button onClick={() => setMyRange([])} style={{ ...btnStyle, color: "#dc2626", borderColor: "#fca5a5" }}>全消去 (0%)</button>
           </div>
         </div>
@@ -155,6 +172,32 @@ export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRa
               })}
             </div>
           ))}
+
+          {hasDeckJoker && (
+            <div style={{ display: "flex", gap: "3px", marginTop: "4px", paddingTop: "4px", borderTop: "1px dashed #cbd5e1" }}>
+              {jokerHands.map(handKey => {
+                const isSelected = myRange.includes(handKey);
+                return (
+                  <button
+                    key={handKey}
+                    onClick={() => handleToggleHand(handKey)}
+                    style={{
+                      flex: 1, aspectRatio: "1", padding: 0, fontSize: "8px", fontWeight: "bold",
+                      border: isSelected ? "1px solid #d97706" : "1px solid #cbd5e1",
+                      borderRadius: "3px",
+                      backgroundColor: isSelected ? "#fde68a" : "#fffbeb",
+                      color: isSelected ? "#92400e" : "#b45309",
+                      cursor: "pointer",
+                      boxShadow: isSelected ? "inset 0 0 4px rgba(0,0,0,0.15)" : "none",
+                      transition: "all 0.05s ease"
+                    }}
+                  >
+                    {handKey}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
