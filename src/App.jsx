@@ -288,6 +288,31 @@ export default function App() {
     }
   };
 
+  const handleClearHands = () => {
+    if (isLoading) return;
+    if (p1Hand.every(c => c === "") && p2Hand.every(c => c === "")) return;
+    saveToHistory();
+    setP1Hand(["", ""]);
+    setP2Hand(["", ""]);
+    setActiveSlot(prev => (prev?.target === "p1" || prev?.target === "p2") ? null : prev);
+    setResult(null); setTime(null); setErrorMessage(""); setOuts(null);
+    setEquityHistory(null);
+  };
+
+  const handleClearBoard = () => {
+    if (isLoading) return;
+    const isBoardDefault = isJokerHoldem
+      ? (board[0] === JOKER_CARD_KEY && board.slice(1).every(c => c === ""))
+      : board.every(c => c === "");
+    if (isBoardDefault) return;
+    saveToHistory();
+    setBoard(isJokerHoldem ? [JOKER_CARD_KEY, "", "", "", ""] : ["", "", "", "", ""]);
+    setActiveSlot(prev => prev?.target === "board" ? null : prev);
+    setInvalidBoardSlots([]);
+    setResult(null); setTime(null); setErrorMessage(""); setOuts(null);
+    setEquityHistory(null);
+  };
+
   const handleClearAll = () => {
     if (isLoading) return;
     const isBoardDefault = isJokerHoldem
@@ -296,7 +321,7 @@ export default function App() {
     if (isBoardDefault && p1Hand.every(c => c === "") && p2Hand.every(c => c === "") && exposedCards.every(c => c === "")) return;
     saveToHistory();
     setBoard(isJokerHoldem ? [JOKER_CARD_KEY, "", "", "", ""] : ["", "", "", "", ""]); setP1Hand(["", ""]); setP2Hand(["", ""]); setExposedCards(["", "", "", "", "", ""]);
-    setActiveSlot(null); setResult(null); setTime(null); setErrorMessage(""); setOuts(null);
+    setActiveSlot(null); setInvalidBoardSlots([]); setResult(null); setTime(null); setErrorMessage(""); setOuts(null);
     setEquityHistory(null);
   };
 
@@ -675,23 +700,61 @@ export default function App() {
         <div style={{ textAlign: "center" }}>
           <div style={{ marginTop: "0.5vh", display: "flex", gap: dynamicGap, justifyContent: "center" }}>
             <button
+              disabled={isLoading}
+              onClick={() => setIsRangeModalOpen(true)}
+              style={{
+                flex: 9, minWidth: 0, backgroundColor: "#f8fafc", color: "#475569", border: "1px solid #cbd5e1",
+                padding: "8px 6px", fontSize: "clamp(10px, 1.1vw, 13px)", borderRadius: "6px", fontWeight: "bold",
+                cursor: isLoading ? "not-allowed" : "pointer"
+              }}
+            >
+              マイレンジ設定
+            </button>
+            <button
               onClick={handleUndo}
               disabled={history.length === 0 || isLoading}
               style={{
-                flex: 1, backgroundColor: (history.length === 0 || isLoading) ? "#f1f5f9" : "#e0f2fe",
+                flex: 3, minWidth: 0, backgroundColor: (history.length === 0 || isLoading) ? "#f1f5f9" : "#e0f2fe",
                 color: (history.length === 0 || isLoading) ? "#94a3b8" : "#0369a1",
                 border: (history.length === 0 || isLoading) ? "1px solid #cbd5e1" : "1px solid #bae6fd",
-                padding: "8px 6px", fontSize: "clamp(10px, 1.1vw, 13px)", borderRadius: "6px", fontWeight: "bold",
+                padding: "8px 4px", fontSize: "clamp(10px, 1.1vw, 13px)", borderRadius: "6px", fontWeight: "bold",
                 cursor: (history.length === 0 || isLoading) ? "not-allowed" : "pointer"
               }}
             >
-              戻る ({history.length})
+              戻る
             </button>
-            <button disabled={isLoading} onClick={() => setIsRangeModalOpen(true)} style={{ flex: 1, backgroundColor: "#f8fafc", color: "#475569", border: "1px solid #cbd5e1", padding: "8px 6px", fontSize: "clamp(10px, 1.1vw, 13px)", borderRadius: "6px", fontWeight: "bold", cursor: isLoading ? "not-allowed" : "pointer" }}>
-              マイレンジ設定
+            <button
+              disabled={isLoading}
+              onClick={handleClearHands}
+              style={{
+                flex: 2, minWidth: 0, backgroundColor: "#fff7ed", color: "#ea580c", border: "1px solid #fdba74",
+                padding: "8px 4px", fontSize: "clamp(9px, 0.95vw, 12px)", borderRadius: "6px", fontWeight: "bold",
+                cursor: isLoading ? "not-allowed" : "pointer"
+              }}
+            >
+              ハンドを削除
             </button>
-            <button disabled={isLoading} onClick={handleClearAll} style={{ flex: 1, backgroundColor: "#fee2e2", color: "#ef4444", border: "1px solid #fca5a5", padding: "8px 6px", fontSize: "clamp(10px, 1.1vw, 13px)", borderRadius: "6px", fontWeight: "bold", cursor: isLoading ? "not-allowed" : "pointer" }}>
-              盤面を全消去
+            <button
+              disabled={isLoading}
+              onClick={handleClearBoard}
+              style={{
+                flex: 2, minWidth: 0, backgroundColor: "#fff7ed", color: "#ea580c", border: "1px solid #fdba74",
+                padding: "8px 4px", fontSize: "clamp(9px, 0.95vw, 12px)", borderRadius: "6px", fontWeight: "bold",
+                cursor: isLoading ? "not-allowed" : "pointer"
+              }}
+            >
+              ボードを削除
+            </button>
+            <button
+              disabled={isLoading}
+              onClick={handleClearAll}
+              style={{
+                flex: 2, minWidth: 0, backgroundColor: "#fee2e2", color: "#ef4444", border: "1px solid #fca5a5",
+                padding: "8px 4px", fontSize: "clamp(9px, 0.95vw, 12px)", borderRadius: "6px", fontWeight: "bold",
+                cursor: isLoading ? "not-allowed" : "pointer"
+              }}
+            >
+              全削除
             </button>
           </div>
 
