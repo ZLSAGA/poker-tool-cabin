@@ -108,7 +108,7 @@ export default function CommunityBoard({
               value={jokerMode}
               disabled={isLoading}
               onChange={(e) => onChangeJokerMode(e.target.value)}
-              aria-label="Joker Holdem ルール切り替え"
+              aria-label="ゲームルール切り替え"
               style={{
                 maxWidth: "100%",
                 backgroundColor: jokerMode !== JOKER_MODES.NORMAL ? "#ffc107" : "rgba(15, 23, 42, 0.75)",
@@ -125,6 +125,12 @@ export default function CommunityBoard({
           >
             <option value={JOKER_MODES.NORMAL} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
               No Limit Hold'em (52枚)
+            </option>
+            <option value={JOKER_MODES.SHORT_DECK} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
+              6+ Hold'em (36枚)
+            </option>
+            <option value={JOKER_MODES.SUPER_HOLDEM} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
+              Super Hold'em (52枚)
             </option>
             <option value={JOKER_MODES.FLOP_JOKER} style={{ backgroundColor: "#ffffff", color: "#1e293b" }}>
               Joker Hold'em: Flop固定 (52枚)

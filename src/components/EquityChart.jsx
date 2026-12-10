@@ -12,6 +12,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import HeatmapSection from './HeatmapSection';
+import { JOKER_MODES } from '../utilities/card';
 
 const HAND_COLORS = {
   highCard: '#94a3b8',
@@ -126,8 +127,15 @@ export default function EquityChart({ historyData, boardCards = [], style, isPc 
   const [localActiveTab, setLocalActiveTab] = useState('equity'); // 'equity' | 'hands' | 'heatmap'
   const activeTab = controlledActiveTab !== undefined ? controlledActiveTab : localActiveTab;
   const setActiveTab = setControlledActiveTab || setLocalActiveTab;
+  const isSuperHoldem = jokerMode === JOKER_MODES.SUPER_HOLDEM;
   const containerRef = useRef(null);
   const [containerWidth, setContainerWidth] = useState(0);
+
+  useEffect(() => {
+    if (isSuperHoldem && activeTab === 'heatmap') {
+      setActiveTab('equity');
+    }
+  }, [isSuperHoldem, activeTab, setActiveTab]);
 
   // 有効なボードカードのみ抽出
   const validBoardCards = useMemo(() => {
@@ -184,13 +192,19 @@ export default function EquityChart({ historyData, boardCards = [], style, isPc 
           成立役の推移
         </button>
         <button
-          onClick={() => setActiveTab('heatmap')}
+          disabled={isSuperHoldem}
+          onClick={() => !isSuperHoldem && setActiveTab('heatmap')}
+          title={isSuperHoldem ? 'スーパーホールデムではレンジヒートマップを使用できません' : ''}
           style={{
-            flex: 1, padding: '5px', borderRadius: '6px', border: 'none', fontWeight: 'bold', fontSize: '11px', cursor: 'pointer',
-            backgroundColor: activeTab === 'heatmap' ? '#2563eb' : 'transparent', color: activeTab === 'heatmap' ? '#fff' : '#94a3b8', transition: 'all 0.2s ease'
+            flex: 1, padding: '5px', borderRadius: '6px', border: 'none', fontWeight: 'bold', fontSize: '11px',
+            cursor: isSuperHoldem ? 'not-allowed' : 'pointer',
+            backgroundColor: activeTab === 'heatmap' ? '#2563eb' : 'transparent',
+            color: isSuperHoldem ? '#475569' : activeTab === 'heatmap' ? '#fff' : '#94a3b8',
+            opacity: isSuperHoldem ? 0.5 : 1,
+            transition: 'all 0.2s ease'
           }}
         >
-          レンジヒートマップ
+          {isSuperHoldem ? 'ヒートマップ (非対応)' : 'レンジヒートマップ'}
         </button>
       </div>
 

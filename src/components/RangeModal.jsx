@@ -34,8 +34,15 @@ const getComboCount = (hand, jokerMode = JOKER_MODES.NORMAL) => {
 export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRange, setMyRange, RANKS, jokerMode = JOKER_MODES.NORMAL }) {
   if (!isRangeModalOpen) return null;
 
+  const isShortDeck = jokerMode === JOKER_MODES.SHORT_DECK;
   const hasDeckJoker = jokerMode === JOKER_MODES.DECK_1 || jokerMode === JOKER_MODES.DECK_2;
-  const totalDeckCombos = jokerMode === JOKER_MODES.DECK_2 ? 1431 : jokerMode === JOKER_MODES.DECK_1 ? 1378 : 1326;
+  const totalDeckCombos = isShortDeck
+    ? 630
+    : jokerMode === JOKER_MODES.DECK_2
+    ? 1431
+    : jokerMode === JOKER_MODES.DECK_1
+    ? 1378
+    : 1326;
   const jokerHands = hasDeckJoker
     ? [
         ...RANKS.map(r => `JK${r}`),
@@ -43,8 +50,18 @@ export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRa
       ]
     : [];
 
+  const isAllowedHand = (hand) => {
+    if (hand === "JKJK") return jokerMode === JOKER_MODES.DECK_2;
+    if (hand.startsWith("JK") && hand.length === 3) {
+      return hasDeckJoker && RANKS.includes(hand[2]);
+    }
+    return RANKS.includes(hand[0]) && RANKS.includes(hand[1]);
+  };
+
+  const allowedRankingOrder = HAND_RANKING_ORDER.filter(isAllowedHand);
+
   // 現在選択されている全ハンドの合計コンボ数と％を計算
-  const currentCombos = myRange.reduce((sum, hand) => sum + getComboCount(hand, jokerMode), 0);
+  const currentCombos = myRange.filter(isAllowedHand).reduce((sum, hand) => sum + getComboCount(hand, jokerMode), 0);
   const currentPercentage = ((currentCombos / totalDeckCombos) * 100).toFixed(1);
 
   // 指定された上位％に最も近くなるようハンドを自動選択する関数
@@ -52,7 +69,7 @@ export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRa
     const targetCombos = totalDeckCombos * (pct / 100);
     let total = 0;
     const newRange = [];
-    const orderedHands = [...jokerHands, ...HAND_RANKING_ORDER];
+    const orderedHands = [...jokerHands, ...allowedRankingOrder];
     
     for (const hand of orderedHands) {
       const c = getComboCount(hand, jokerMode);
@@ -120,13 +137,13 @@ export default function RangeModal({ isRangeModalOpen, setIsRangeModalOpen, myRa
           
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", borderTop: "1px dashed #e2e8f0", paddingTop: "8px" }}>
             <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "bold", minWidth: "75px" }}>種類別選択:</span>
-            <button onClick={() => setMyRange(HAND_RANKING_ORDER.filter(h => h.length === 2))} style={btnStyle}>ポケットペアのみ</button>
-            <button onClick={() => setMyRange(HAND_RANKING_ORDER.filter(h => h.endsWith("s")))} style={btnStyle}>スーテッドのみ</button>
+            <button onClick={() => setMyRange(allowedRankingOrder.filter(h => h.length === 2))} style={btnStyle}>ポケットペアのみ</button>
+            <button onClick={() => setMyRange(allowedRankingOrder.filter(h => h.endsWith("s")))} style={btnStyle}>スーテッドのみ</button>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", borderTop: "1px dashed #e2e8f0", paddingTop: "8px" }}>
             <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "bold", minWidth: "75px" }}>全体操作:</span>
-            <button onClick={() => setMyRange([...HAND_RANKING_ORDER, ...jokerHands])} style={{ ...btnStyle, color: "#16a34a", borderColor: "#bbf7d0" }}>全選択 (100%)</button>
+            <button onClick={() => setMyRange([...allowedRankingOrder, ...jokerHands])} style={{ ...btnStyle, color: "#16a34a", borderColor: "#bbf7d0" }}>全選択 (100%)</button>
             <button onClick={() => setMyRange([])} style={{ ...btnStyle, color: "#dc2626", borderColor: "#fca5a5" }}>全消去 (0%)</button>
           </div>
         </div>

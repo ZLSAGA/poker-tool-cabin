@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { getHandEvaluation } from './pokerEvaluator';
-import { JOKER_CARD_KEY, JOKER_CARD_KEY_2, JOKER_MODES, isJokerCard, solvePokerHand } from '../utilities/card';
+import { JOKER_CARD_KEY, JOKER_CARD_KEY_2, JOKER_MODES, SHORT_DECK_RANKS, isJokerCard, solvePokerHand } from '../utilities/card';
 
 // ランク順序（インデックスが小さいほど強い）
 const RANK_ORDER = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
@@ -59,9 +59,10 @@ function getConcreteHandCards(hand, parsedBoard) {
 /**
  * ボードとハンドから成立しているポーカーの完成役を厳密に判定する関数
  */
-function evaluateMadeHand(hand, board = []) {
+function evaluateMadeHand(hand, board = [], jokerMode = JOKER_MODES.NORMAL) {
   if (!board || board.length === 0) return 'ハイカード';
 
+  const isShortDeck = jokerMode === JOKER_MODES.SHORT_DECK;
   const hasJoker = board.some(isJokerCard);
   const parsedBoard = board.filter(c => !isJokerCard(c)).map(card => {
     if (!card) return null;
@@ -77,7 +78,7 @@ function evaluateMadeHand(hand, board = []) {
   if (hasJoker) {
     const fullCards = [...board.filter(Boolean), ...handCards.map(c => `${c.rank}${c.suit}`)];
     if (fullCards.length >= 5) {
-      const solved = solvePokerHand(fullCards);
+      const solved = solvePokerHand(fullCards, jokerMode);
       const jaNames = {
         'Five of a Kind': 'ファイブカード',
         'Royal Flush': 'ロイヤルフラッシュ',
@@ -114,7 +115,8 @@ function evaluateMadeHand(hand, board = []) {
 
   const checkStraight = (ranksArray) => {
     const rankVals = Array.from(new Set(ranksArray.map(r => 14 - RANK_ORDER.indexOf(r)))).sort((a, b) => b - a);
-    if (rankVals.includes(14)) rankVals.push(1);
+    if (rankVals.includes(14)) rankVals.push(isShortDeck ? 5 : 1);
+    rankVals.sort((a, b) => b - a);
     let streak = 1;
     for (let i = 0; i < rankVals.length - 1; i++) {
       if (rankVals[i] - rankVals[i + 1] === 1) {
@@ -137,9 +139,15 @@ function evaluateMadeHand(hand, board = []) {
   const hasThree = counts[0] >= 3;
   const hasTwoOrMoreThree = counts.filter(c => c >= 3).length >= 2;
   const hasPair = counts[1] >= 2;
-  if ((hasThree && hasPair) || hasTwoOrMoreThree) return 'フルハウス';
+  const isFullHouse = (hasThree && hasPair) || hasTwoOrMoreThree;
 
-  if (isFlush) return 'フラッシュ';
+  if (isShortDeck) {
+    if (isFlush) return 'フラッシュ';
+    if (isFullHouse) return 'フルハウス';
+  } else {
+    if (isFullHouse) return 'フルハウス';
+    if (isFlush) return 'フラッシュ';
+  }
   if (isStraight) return 'ストレート';
   if (counts[0] === 3) return 'スリーカード';
   if (counts[0] === 2 && counts[1] >= 2) return 'ツーペア';
@@ -151,14 +159,16 @@ function evaluateMadeHand(hand, board = []) {
 /**
  * ボード上のカードからストレート完成に必要な「キーカード」とその重要度（ウエイト）を動的に計算する
  */
-function getStraightKeyRanks(boardRanks) {
+function getStraightKeyRanks(boardRanks, jokerMode = JOKER_MODES.NORMAL) {
+  const isShortDeck = jokerMode === JOKER_MODES.SHORT_DECK;
   const rankValues = boardRanks.map(r => RANK_ORDER.length - RANK_ORDER.indexOf(r) + 1);
   const valuesSet = new Set(rankValues);
-  if (valuesSet.has(14)) valuesSet.add(1);
+  const aceLowVal = isShortDeck ? 5 : 1;
+  if (valuesSet.has(14)) valuesSet.add(aceLowVal);
 
   const keyRankWeights = {};
 
-  for (let low = 1; low <= 10; low++) {
+  for (let low = aceLowVal; low <= 10; low++) {
     const window = [low, low + 1, low + 2, low + 3, low + 4];
     const boardHits = window.filter(val => valuesSet.has(val));
     
@@ -167,7 +177,7 @@ function getStraightKeyRanks(boardRanks) {
       const weight = boardHits.length >= 3 ? 2 : 1;
 
       missing.forEach(val => {
-        const actualVal = val === 1 ? 14 : val;
+        const actualVal = val === aceLowVal ? 14 : val;
         keyRankWeights[actualVal] = (keyRankWeights[actualVal] || 0) + weight;
       });
     }
@@ -179,7 +189,7 @@ function getStraightKeyRanks(boardRanks) {
 /**
  * ボーナス（役構造、ブロッカー等）を計算し、内訳リストと合計値を返す関数
  */
-function calculateBonusDetails(hand, board = []) {
+function calculateBonusDetails(hand, board = [], jokerMode = JOKER_MODES.NORMAL) {
   if (!hand || !board || board.length === 0) {
     return { totalBonus: 0, breakdown: [] };
   }
@@ -244,7 +254,7 @@ function calculateBonusDetails(hand, board = []) {
   }
 
   // 3. ストレートキーカード・ブロッカー
-  const keyRankWeights = getStraightKeyRanks(boardRanks);
+  const keyRankWeights = getStraightKeyRanks(boardRanks, jokerMode);
   let straightBlockerPoints = 0;
   
   handRanks.forEach(r => {
@@ -279,7 +289,7 @@ function calculateBonusDetails(hand, board = []) {
 /**
  * pokerEvaluator の評価結果から完成役とドローのスコアを抽出し、動的補正を適用するヘルパー関数
  */
-function parseBaseScoreBreakdown(evaluation, baseScore, hand, board) {
+function parseBaseScoreBreakdown(evaluation, baseScore, hand, board, jokerMode = JOKER_MODES.NORMAL) {
   let rawMadeName = evaluation?.madeHandName || 
                     evaluation?.madeHand || 
                     evaluation?.handRank || 
@@ -290,7 +300,7 @@ function parseBaseScoreBreakdown(evaluation, baseScore, hand, board) {
 
   // 検出された役がない、またはハイカードと判定されている場合は動的判定を実行
   if (!rawMadeName || rawMadeName === 'ハイカード' || rawMadeName === 'High Card') {
-    rawMadeName = evaluateMadeHand(hand, board);
+    rawMadeName = evaluateMadeHand(hand, board, jokerMode);
   }
 
   const madeScore = typeof evaluation?.madeScore === 'number' 
@@ -356,7 +366,11 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
   const [selectedHand, setSelectedHand] = useState('AA');
 
   const streets = ['Preflop', 'Flop', 'Turn', 'River'];
-  const ranks = RANK_ORDER;
+  const isShortDeck = jokerMode === JOKER_MODES.SHORT_DECK;
+  const ranks = useMemo(
+    () => (isShortDeck ? RANK_ORDER.filter(r => SHORT_DECK_RANKS.includes(r)) : RANK_ORDER),
+    [isShortDeck]
+  );
   const hasDeckJoker = jokerMode === JOKER_MODES.DECK_1 || jokerMode === JOKER_MODES.DECK_2;
   const jokerHands = useMemo(() => {
     if (!hasDeckJoker) return [];
@@ -401,8 +415,8 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
             baseScore = 0;
           }
 
-          const baseBreakdown = parseBaseScoreBreakdown(evaluation, baseScore, hand, activeBoard);
-          const { totalBonus, breakdown: bonusBreakdown } = calculateBonusDetails(hand, activeBoard);
+          const baseBreakdown = parseBaseScoreBreakdown(evaluation, baseScore, hand, activeBoard, jokerMode);
+          const { totalBonus, breakdown: bonusBreakdown } = calculateBonusDetails(hand, activeBoard, jokerMode);
           const finalScore = Math.min(100, Math.max(0, baseScore + totalBonus));
 
           if (finalScore > currentMax) {
@@ -423,7 +437,7 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
       } catch (e) {
         baseScore = 0;
       }
-      const baseBreakdown = parseBaseScoreBreakdown(evaluation, baseScore, hand, activeBoard);
+      const baseBreakdown = parseBaseScoreBreakdown(evaluation, baseScore, hand, activeBoard, jokerMode);
       const finalScore = Math.min(100, Math.max(0, baseScore));
       if (finalScore > currentMax) {
         currentMax = finalScore;
@@ -434,7 +448,8 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
     return { handScoresMap: map, maxScore: currentMax || 1 };
   }, [activeBoard, currentStreet, ranks, jokerHands, jokerMode]);
 
-  const selectedHandData = handScoresMap[selectedHand] || {
+  const activeSelectedHand = handScoresMap[selectedHand] ? selectedHand : 'AA';
+  const selectedHandData = handScoresMap[activeSelectedHand] || {
     baseScore: 0,
     baseBreakdown: [],
     totalBonus: 0,
@@ -468,7 +483,7 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
       }}>
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(13, 1fr)',
+          gridTemplateColumns: `repeat(${ranks.length}, 1fr)`,
           gap: '2px',
           backgroundColor: '#0f172a',
           padding: '4px',
@@ -498,7 +513,7 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
                 textColor = '#94a3b8';
               }
 
-              const isSelected = selectedHand === hand;
+              const isSelected = activeSelectedHand === hand;
 
               return (
                 <button
@@ -559,7 +574,7 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
                 textColor = '#94a3b8';
               }
 
-              const isSelected = selectedHand === hand;
+              const isSelected = activeSelectedHand === hand;
 
               return (
                 <button
@@ -696,7 +711,7 @@ export function HeatmapSection({ board = [], isPc = false, height, windowSize, j
         }}>
           <span style={{ fontSize: '11px', color: '#cbd5e1', fontWeight: 'bold', letterSpacing: '0.5px' }}>SCORE DETAIL</span>
           <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#ffffff', lineHeight: '1.4', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-            <div>選択ハンド: <span style={{ color: '#fbbf24' }}>{selectedHand}</span></div>
+            <div>選択ハンド: <span style={{ color: '#fbbf24' }}>{activeSelectedHand}</span></div>
             
             {/* 1. 基礎スコア内訳 */}
             <div style={{ borderTop: '1px dashed #475569', paddingTop: '3px' }}>

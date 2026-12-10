@@ -1,5 +1,6 @@
 import React from "react";
 import PlayingCard from "./PlayingCard";
+import { JOKER_MODES, getHandSize } from "../utilities/card";
 
 const playerSelectStyle = {
   width: "100%", padding: "4px 6px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11px", backgroundColor: "white", color: "#1e293b", cursor: "pointer", outline: "none"
@@ -30,7 +31,11 @@ function RangeCardPlaceholder({ label, slotStyle }) {
   );
 }
 
-export default function PlayerSection({ isLoading, p1Select, setP1Select, p2Select, setP2Select, p1Hand, p2Hand, setActiveSlot, getSlotStyle, getRangeLabel, result, handleClearSpecificSlot }) {
+export default function PlayerSection({ isLoading, p1Select, setP1Select, p2Select, setP2Select, p1Hand, p2Hand, setActiveSlot, getSlotStyle, getRangeLabel, result, handleClearSpecificSlot, jokerMode = JOKER_MODES.NORMAL }) {
+  const handSize = getHandSize(jokerMode);
+  const isSuperHoldem = jokerMode === JOKER_MODES.SUPER_HOLDEM;
+  const slotIndices = Array.from({ length: handSize }, (_, i) => i);
+
   const renderPlayer = (id, selectValue, setSelectValue, hand, target) => (
     <div style={{ textAlign: "center", backgroundColor: "rgba(0,0,0,0.25)", padding: "6px 4px", borderRadius: "8px", width: "49%", minWidth: "0" }}>
       <h4 style={{ margin: "0 0 4px 0", fontSize: "12px" }}>Player {id}</h4>
@@ -40,29 +45,24 @@ export default function PlayerSection({ isLoading, p1Select, setP1Select, p2Sele
         <option value="medium">レンジ: 標準 (20%)</option>
         <option value="weak">レンジ: 弱 (35%)</option>
         <option value="any">レンジ: Any (100%)</option>
-        <option value="myRange">マイレンジ</option>
+        <option value="myRange" disabled={isSuperHoldem}>
+          {isSuperHoldem ? "マイレンジ (非対応)" : "マイレンジ"}
+        </option>
       </select>
-      <div style={{ display: "flex", justifyContent: "center", gap: "6%", marginTop: "6px", width: "100%" }}>
+      <div style={{ display: "flex", justifyContent: "center", gap: isSuperHoldem ? "3%" : "6%", marginTop: "6px", width: "100%" }}>
         {selectValue === "custom" ? (
-          <>
-            <div className="card-slot" onClick={() => !isLoading && setActiveSlot({ target, index: 0 })} style={getSlotStyle(target, 0)}>
-              <PlayingCard cardKey={hand[0]} />
-              {hand[0] && (
-                <button onClick={(e) => { e.stopPropagation(); handleClearSpecificSlot(target, 0); }} style={closeBtnStyle}>×</button>
+          slotIndices.map((idx) => (
+            <div key={idx} className="card-slot" onClick={() => !isLoading && setActiveSlot({ target, index: idx })} style={getSlotStyle(target, idx)}>
+              <PlayingCard cardKey={hand[idx] || ""} />
+              {hand[idx] && (
+                <button onClick={(e) => { e.stopPropagation(); handleClearSpecificSlot(target, idx); }} style={closeBtnStyle}>×</button>
               )}
             </div>
-            <div className="card-slot" onClick={() => !isLoading && setActiveSlot({ target, index: 1 })} style={getSlotStyle(target, 1)}>
-              <PlayingCard cardKey={hand[1]} />
-              {hand[1] && (
-                <button onClick={(e) => { e.stopPropagation(); handleClearSpecificSlot(target, 1); }} style={closeBtnStyle}>×</button>
-              )}
-            </div>
-          </>
+          ))
         ) : (
-          <>
-            <RangeCardPlaceholder label={getRangeLabel(selectValue)} slotStyle={getSlotStyle(target, 0)} />
-            <RangeCardPlaceholder label={getRangeLabel(selectValue)} slotStyle={getSlotStyle(target, 1)} />
-          </>
+          slotIndices.map((idx) => (
+            <RangeCardPlaceholder key={idx} label={getRangeLabel(selectValue)} slotStyle={getSlotStyle(target, idx)} />
+          ))
         )}
       </div>
     </div>

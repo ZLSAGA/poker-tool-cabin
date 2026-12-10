@@ -98,7 +98,7 @@ function getCombosForHand(handStr, jokerMode = JOKER_MODES.NORMAL) {
 }
 
 // ドロー（フラッシュ・ストレートドロー）判定
-function evaluateDraws(normCombo, normBoard) {
+function evaluateDraws(normCombo, normBoard, jokerMode = JOKER_MODES.NORMAL) {
   const fullCards = [...normCombo, ...normBoard].filter(c => !isJokerCard(c));
   
   // 1. フラッシュドロー判定
@@ -123,20 +123,23 @@ function evaluateDraws(normCombo, normBoard) {
   });
 
   // 2. ストレートドロー判定
+  const isShortDeck = jokerMode === JOKER_MODES.SHORT_DECK;
   const rankSet = new Set(fullCards.map(c => RANK_VALUES[c[0]]));
-  if (rankSet.has(14)) rankSet.add(1);
+  if (rankSet.has(14)) rankSet.add(isShortDeck ? 5 : 1);
 
   let hasOESD = false;
   let hasGutshot = false;
 
-  for (let start = 1; start <= 10; start++) {
+  const minStart = isShortDeck ? 5 : 1;
+  const minVal = minStart;
+  for (let start = minStart; start <= 10; start++) {
     const window = [start, start + 1, start + 2, start + 3, start + 4];
     const matchCount = window.filter(r => rankSet.has(r)).length;
 
     if (matchCount === 4) {
       const missing = window.filter(r => !rankSet.has(r))[0];
       if (missing === start || missing === start + 4) {
-        if (missing === 1 || missing === 14) {
+        if (missing === minVal || missing === 14) {
           hasGutshot = true;
         } else {
           hasOESD = true;
@@ -190,7 +193,7 @@ function evaluatePreflopCombo(combo) {
 }
 
 // 単一コンボの総合評価 (Made Hand + Kickers + Draw Score)
-function evaluateSingleCombo(combo, board) {
+function evaluateSingleCombo(combo, board, jokerMode = JOKER_MODES.NORMAL) {
   const normCombo = combo.map(normalizeCard).filter(Boolean);
   const normBoard = board.map(normalizeCard).filter(Boolean);
 
@@ -204,8 +207,9 @@ function evaluateSingleCombo(combo, board) {
   let handName = "ハイカード";
 
   if (fullHand.length >= 5) {
-    const solved = solvePokerHand(fullHand);
+    const solved = solvePokerHand(fullHand, jokerMode);
     const rawName = solved.name || "High Card";
+    const isShortDeck = jokerMode === JOKER_MODES.SHORT_DECK;
 
     const HAND_BASE_SCORES = {
       "Five of a Kind": 100,
@@ -213,8 +217,8 @@ function evaluateSingleCombo(combo, board) {
       "Wild Royal Flush": 99,
       "Straight Flush": 98,
       "Four of a Kind": 92,
-      "Full House": 85,
-      "Flush": 75,
+      "Full House": isShortDeck ? 75 : 85,
+      "Flush": isShortDeck ? 85 : 75,
       "Straight": 65,
       "Three of a Kind": 50,
       "Two Pair": 40,
@@ -297,7 +301,7 @@ function evaluateSingleCombo(combo, board) {
   }
 
   // 2. フロップ / ターンでのドロー評価
-  const draws = evaluateDraws(normCombo, normBoard);
+  const draws = evaluateDraws(normCombo, normBoard, jokerMode);
   let drawBonus = 0;
   let drawName = "";
 
@@ -381,7 +385,7 @@ export function getHandEvaluation(hand, board = [], street = "", jokerMode = JOK
   let bestEval = { score: -1, handName: "" };
 
   for (const combo of validCombos) {
-    const ev = evaluateSingleCombo(combo, targetBoard);
+    const ev = evaluateSingleCombo(combo, targetBoard, jokerMode);
     if (ev.score > bestEval.score) {
       bestEval = ev;
     }

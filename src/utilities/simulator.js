@@ -1,5 +1,5 @@
 // src/utilities/simulator.js
-import { createDeck, filterDeck, solvePokerHand } from './card';
+import { createDeck, filterDeck, getHandSize, solvePokerHand } from './card';
 import pokersolver from 'pokersolver';
 const { Hand } = pokersolver;
 
@@ -55,7 +55,7 @@ function runExactEnumeration(hand1, hand2, board, exposedCards = [], jokerMode =
   let ties = 0;
 
   if (needCards === 0) {
-    const result = evaluateWinner(hand1, hand2, board);
+    const result = evaluateWinner(hand1, hand2, board, jokerMode);
     if (result === 1) p1Wins++;
     else if (result === 2) p2Wins++;
     else ties++;
@@ -64,7 +64,7 @@ function runExactEnumeration(hand1, hand2, board, exposedCards = [], jokerMode =
     for (let i = 0; i < remainingDeck.length; i++) {
       const card1 = remainingDeck[i].key;
       const finalBoard = [...board, card1];
-      const result = evaluateWinner(hand1, hand2, finalBoard);
+      const result = evaluateWinner(hand1, hand2, finalBoard, jokerMode);
       if (result === 1) p1Wins++;
       else if (result === 2) p2Wins++;
       else ties++;
@@ -76,7 +76,7 @@ function runExactEnumeration(hand1, hand2, board, exposedCards = [], jokerMode =
         const card1 = remainingDeck[i].key;
         const card2 = remainingDeck[j].key;
         const finalBoard = [...board, card1, card2];
-        const result = evaluateWinner(hand1, hand2, finalBoard);
+        const result = evaluateWinner(hand1, hand2, finalBoard, jokerMode);
         if (result === 1) p1Wins++;
         else if (result === 2) p2Wins++;
         else ties++;
@@ -96,7 +96,7 @@ function runExactEnumeration(hand1, hand2, board, exposedCards = [], jokerMode =
                 remainingDeck[l].key,
                 remainingDeck[m].key
               ];
-              const result = evaluateWinner(hand1, hand2, finalBoard);
+              const result = evaluateWinner(hand1, hand2, finalBoard, jokerMode);
               if (result === 1) p1Wins++;
               else if (result === 2) p2Wins++;
               else ties++;
@@ -126,53 +126,67 @@ function runMonteCarlo(p1, p2, board, iterations, exposedCards = [], jokerMode =
 
   const baseDeck = createDeck(jokerMode);
   const needCards = 5 - board.length;
+  const handSize = getHandSize(jokerMode);
 
   const boardAndExposed = new Set([...board, ...exposedCards]);
 
-  const validP1Combos = p1.isRange
-    ? (p1.range || []).filter(c => !boardAndExposed.has(c[0]) && !boardAndExposed.has(c[1]))
-    : (p1.hand && p1.hand.length === 2 && !p1.hand.some(c => boardAndExposed.has(c)) ? [p1.hand] : []);
+  const validP1Combos = p1.isAny
+    ? null
+    : p1.isRange
+      ? (p1.range || []).filter(c => !c.some(card => boardAndExposed.has(card)))
+      : (p1.hand && p1.hand.length === handSize && !p1.hand.some(c => boardAndExposed.has(c)) ? [p1.hand] : []);
 
-  const validP2Combos = p2.isRange
-    ? (p2.range || []).filter(c => !boardAndExposed.has(c[0]) && !boardAndExposed.has(c[1]))
-    : (p2.hand && p2.hand.length === 2 && !p2.hand.some(c => boardAndExposed.has(c)) ? [p2.hand] : []);
+  const validP2Combos = p2.isAny
+    ? null
+    : p2.isRange
+      ? (p2.range || []).filter(c => !c.some(card => boardAndExposed.has(card)))
+      : (p2.hand && p2.hand.length === handSize && !p2.hand.some(c => boardAndExposed.has(c)) ? [p2.hand] : []);
 
-  if (validP1Combos.length === 0 || validP2Combos.length === 0) {
+  if ((!p1.isAny && validP1Combos.length === 0) || (!p2.isAny && validP2Combos.length === 0)) {
     return { p1Equity: 0, p2Equity: 0, p1Win: 0, p2Win: 0, tie: 0 };
   }
 
   // 重複のないハンド組み合わせが少なくとも1つ存在するか確認
-  let hasPair = false;
-  for (let i = 0; i < validP1Combos.length; i++) {
-    const h10 = validP1Combos[i][0];
-    const h11 = validP1Combos[i][1];
-    for (let j = 0; j < validP2Combos.length; j++) {
-      const h20 = validP2Combos[j][0];
-      const h21 = validP2Combos[j][1];
-      if (h10 !== h20 && h10 !== h21 && h11 !== h20 && h11 !== h21) {
-        hasPair = true;
-        break;
+  if (!p1.isAny && !p2.isAny) {
+    let hasPair = false;
+    for (let i = 0; i < validP1Combos.length; i++) {
+      const h1 = validP1Combos[i];
+      for (let j = 0; j < validP2Combos.length; j++) {
+        const h2 = validP2Combos[j];
+        if (!h1.some(c => h2.includes(c))) {
+          hasPair = true;
+          break;
+        }
       }
+      if (hasPair) break;
     }
-    if (hasPair) break;
+
+    if (!hasPair) {
+      return { p1Equity: 0, p2Equity: 0, p1Win: 0, p2Win: 0, tie: 0 };
+    }
   }
 
-  if (!hasPair) {
-    return { p1Equity: 0, p2Equity: 0, p1Win: 0, p2Win: 0, tie: 0 };
-  }
+  const pickRandomCards = (deck, count) => {
+    const picked = [];
+    for (let k = 0; k < count; k++) {
+      const idx = Math.floor(Math.random() * deck.length);
+      picked.push(deck.splice(idx, 1)[0].key);
+    }
+    return picked;
+  };
 
   let validSimulations = 0;
   let consecutiveFailures = 0;
   const maxConsecutiveFailures = 1000;
 
   for (let i = 0; i < iterations; i++) {
-    const hand1 = validP1Combos[Math.floor(Math.random() * validP1Combos.length)];
-    const hand2 = validP2Combos[Math.floor(Math.random() * validP2Combos.length)];
+    let hand1 = p1.isAny ? null : validP1Combos[Math.floor(Math.random() * validP1Combos.length)];
+    let hand2 = p2.isAny ? null : validP2Combos[Math.floor(Math.random() * validP2Combos.length)];
 
-    if (!hand1 || !hand2) continue;
+    if ((!p1.isAny && !hand1) || (!p2.isAny && !hand2)) continue;
 
-    // hand1 と hand2 の重複チェック
-    if (hand1[0] === hand2[0] || hand1[0] === hand2[1] || hand1[1] === hand2[0] || hand1[1] === hand2[1]) {
+    // hand1 と hand2 の重複チェック（両方固定レンジ/ハンドの場合）
+    if (hand1 && hand2 && hand1.some(c => hand2.includes(c))) {
       consecutiveFailures++;
       if (consecutiveFailures > maxConsecutiveFailures) {
         break;
@@ -182,11 +196,30 @@ function runMonteCarlo(p1, p2, board, iterations, exposedCards = [], jokerMode =
     }
     consecutiveFailures = 0;
 
-    const usedCardKeys = [...hand1, ...hand2, ...board, ...exposedCards];
+    const fixedUsed = [...(hand1 || []), ...(hand2 || []), ...board, ...exposedCards];
+    let remainingDeck = (p1.isAny || p2.isAny || needCards > 0 || (hand1 && hand1.length < handSize) || (hand2 && hand2.length < handSize))
+      ? filterDeck(baseDeck, fixedUsed)
+      : null;
 
-    let finalBoard = [...board];
+    if (p1.isAny) {
+      if (remainingDeck.length < handSize) break;
+      hand1 = pickRandomCards(remainingDeck, handSize);
+    } else if (hand1 && hand1.length < handSize) {
+      const missing = handSize - hand1.length;
+      if (remainingDeck.length < missing) break;
+      hand1 = [...hand1, ...pickRandomCards(remainingDeck, missing)];
+    }
+    if (p2.isAny) {
+      if (remainingDeck.length < handSize) break;
+      hand2 = pickRandomCards(remainingDeck, handSize);
+    } else if (hand2 && hand2.length < handSize) {
+      const missing = handSize - hand2.length;
+      if (remainingDeck.length < missing) break;
+      hand2 = [...hand2, ...pickRandomCards(remainingDeck, missing)];
+    }
+
+    const finalBoard = [...board];
     if (needCards > 0) {
-      const remainingDeck = filterDeck(baseDeck, usedCardKeys);
       for (let n = 0; n < needCards; n++) {
         const randomIndex = Math.floor(Math.random() * remainingDeck.length);
         const pickedCard = remainingDeck.splice(randomIndex, 1)[0];
@@ -194,7 +227,7 @@ function runMonteCarlo(p1, p2, board, iterations, exposedCards = [], jokerMode =
       }
     }
 
-    const result = evaluateWinner(hand1, hand2, finalBoard);
+    const result = evaluateWinner(hand1, hand2, finalBoard, jokerMode);
     if (result === 1) p1Wins++;
     else if (result === 2) p2Wins++;
     else ties++;
@@ -212,12 +245,12 @@ function runMonteCarlo(p1, p2, board, iterations, exposedCards = [], jokerMode =
   };
 }
 
-function evaluateWinner(hand1, hand2, board) {
+function evaluateWinner(hand1, hand2, board, jokerMode = 'normal') {
   const p1Cards = [...hand1, ...board];
   const p2Cards = [...hand2, ...board];
 
-  const p1Hand = solvePokerHand(p1Cards);
-  const p2Hand = solvePokerHand(p2Cards);
+  const p1Hand = solvePokerHand(p1Cards, jokerMode);
+  const p2Hand = solvePokerHand(p2Cards, jokerMode);
 
   const winners = Hand.winners([p1Hand, p2Hand]);
 
